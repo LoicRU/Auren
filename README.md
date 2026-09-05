@@ -598,3 +598,49 @@ Testé explicitement avec une comparaison stricte de tous les champs.
 
 ---
 
+## Mise à jour : 030 (Tests d'acceptation et Definition of Done automatisée)
+
+**Dernière capacité du bloc P0 "Fondations AUREN".** Formalise "tout
+fonctionne depuis un build propre" comme un vrai critère vérifiable en
+une seule commande, avec un verdict machine-lisible — pas juste "je crois
+que ça marche."
+
+```
+src/Auren.Contracts/Acceptance/    Modèles + parseur pur (testable sans sous-processus)
+tools/Auren.AcceptanceRunner/       Orchestrateur réel (build + exécution des 3 suites + rapport)
+```
+
+**Séparation délibérée logique pure / orchestration** : le parseur (qui transforme la sortie texte `[PASS]/[FAIL] nom — détail` de chaque suite en résultats structurés) vit dans `Auren.Contracts`, testable sans jamais lancer de sous-processus. L'orchestrateur réel (`dotnet build`, lancement des 3 DLL de test, agrégation) vit dans un outil CLI séparé (`tools/`) — c'est une préoccupation de dev/CI, pas une brique dont le runtime a besoin.
+
+**Comment ça marche :**
+- Aucune suite n'est jamais lancée contre un build qui a échoué — un verdict basé sur des DLL obsolètes serait pire que pas de verdict du tout.
+- Une suite ne compte comme réussie que si **toutes** les conditions sont vraies : code de sortie 0, pas de timeout, au moins un test réellement parsé, et tous les tests parsés au vert. Une seule condition manquante suffit à faire échouer la suite — par exemple un process qui plante juste après avoir affiché quelques lignes `[PASS]` sort quand même en échec.
+- Timeout par suite (3 minutes) : un process qui bloque est tué plutôt que de faire pendre indéfiniment tout le run d'acceptation.
+- Rapport JSON structuré écrit sur disque, avec `correlation_id`, durée du build, durée par suite, et le détail de chaque test individuel.
+
+**Vérifié pour de vrai — pas juste testé unitairement** : j'ai lancé l'outil réel contre ce dépôt lui-même. Résultat exact :
+```
+Build: OK (6.5s)
+[PASS] Auren.Core.Tests: 4/4 tests
+[PASS] Auren.Secrets.Tests: 8/8 tests
+[PASS] Auren.Contracts.Tests: 55/55 tests
+=== Definition of Done: PASS ===
+```
+C'est la preuve la plus forte possible pour cette capacité précise : elle ne se contente pas de prétendre vérifier le système, elle l'a réellement fait, sur ce code, dans ce run.
+
+**67 tests automatisés au total, tous verts, confirmés par l'outil d'acceptance lui-même** (4 Core.Tests/001, 8 Secrets.Tests/006-007+013, 4 Policy/008-009-010, 4 Audit/011-012, 5 SQLite/016, 4 KillSwitch/014, 5 EmergencyFreeze/015, 4 Rollback/017, 4 Corruption/018, 4 Backup/019-020, 6 Scheduler/022-025, 6 Resilience/026, 5 DiagnosticBundle/029, 4 AcceptanceParser/030).
+
+## Le bloc "Fondations AUREN" (P0) est maintenant complet
+
+001, 006-020, 022-026, 029-030 sont construites, intégrées entre elles,
+et vérifiées par l'outil d'acceptance lui-même. Reste dans l'index P0 :
+002/003/004/005 et 021/027/028, déjà largement satisfaites par la
+structure existante sans avoir nécessité de capacité dédiée (conventions
+de fichiers, contrats typés, Event Bus, crash recovery via le watchdog,
+health checks, logs structurés). La suite naturelle sort du P0 —
+capacités P1 "Cœur V1" (mémoire, session conversationnelle, STT/TTS
+réels, intégration LLM), qui donneraient enfin une fonction produit
+utilisable à cette fondation sécurité/infrastructure.
+
+---
+
