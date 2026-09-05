@@ -943,3 +943,35 @@ src/Auren.Memory/MemoryLifecycle.cs
 
 ---
 
+## Mise à jour : 077 (Memory conflict resolver) + 078 (Memory consolidation et compression)
+
+**Dernières briques du cluster Memory.** Les deux honnêtement scopées :
+la vraie détection sémantique de contradiction ou la vraie synthèse de
+sens demanderaient du NLP/des embeddings réels, absents de cet
+environnement. Ce qui est construit à la place est réel et utile sans
+prétendre à une compréhension qui n'existe pas.
+
+```
+src/Auren.Memory/MemoryConflictResolver.cs
+```
+
+**077 — pas de détection automatique, mais une vraie déclaration/surfaçage/résolution.** Aujourd'hui, deux appels `Record()` indépendants sur le même scope produisent deux mémoires "courantes" sans aucune relation entre elles — rien ne signale qu'elles pourraient se contredire. `DeclareConflict()` donne à un appelant (un réviseur humain aujourd'hui, une couche de détection plus intelligente demain) un endroit où déclarer cette relation explicitement. `GetUnresolvedConflicts()` la surface tant que personne ne l'a tranchée. `ResolveConflict()` **met en quarantaine le perdant plutôt que de le supprimer** — réutilise directement le mécanisme de la capacité 076 plutôt qu'un nouveau chemin de suppression. Une résolution qui s'avère fausse reste réversible via `Unquarantine`.
+
+C'est exactement le cas limite "souvenir contradictoire" du manuel : le système ne choisit jamais silencieusement entre deux mémoires de son propre chef.
+
+**078 — déduplication de contenu exact, pas de fausse synthèse.** `ConsolidateDuplicates()` regroupe les mémoires courantes d'un scope par contenu **identique** (correspondance exacte de chaîne, délibérément pas insensible à la casse ni floue — ça serait déjà revendiquer une forme de compréhension sémantique que cette capacité n'a pas), garde la copie à plus haute confiance, met les autres en quarantaine. Testé explicitement que deux textes presque identiques mais pas parfaitement identiques (différence de casse) ne sont **jamais** touchés.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne : deux réunions contradictoires (mardi vs jeudi) déclarées en conflit, la version jeudi (confiance plus haute) l'emporte à la résolution, la version mardi disparaît des requêtes normales mais reste retrouvable. Puis deux mentions identiques d'un même fait ("l'agence ferme à 18h") consolidées en une seule, gardant la copie la plus confiante. Les nouveaux messages de log sont clairs et distincts (`quarantined (lost conflict ... to ...)`, `quarantined (duplicate of ...)`) — pas d'ambiguïté comme le bug précédent sur `Unquarantine`.
+
+**106 tests automatisés au total, tous verts** (7 Core.Tests, 8 Secrets.Tests, 64 Contracts.Tests, 27 Memory.Tests).
+
+## Le cluster Memory (069-078) est maintenant complet
+
+Court-terme, épisodique, préférences, entités structurées, provenance/confirmation, pin/quarantine/delete, résolution de conflit, consolidation — huit capacités, un socle cohérent, tout composé sur deux stores de base (`ShortTermMemoryStore`, `EpisodicMemoryStore`) plutôt que dupliqué. Seule 071 (Mémoire sémantique) reste hors de portée honnête sans un vrai index vectoriel/embeddings.
+
+### Prochaine étape logique
+Sortir du cluster Memory vers un autre domaine du P1 — ou une nouvelle passe qualité, étant donné le volume de code ajouté depuis la dernière vérification complète.
+
+
+---
+
