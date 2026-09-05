@@ -484,3 +484,45 @@ La couche SQLite (016-020) est maintenant complète : versionnée, réversible, 
 
 ---
 
+## Mise à jour : 022 + 023 + 024 + 025 (Scheduler/Priority + Resource Governor + Verrous + Backpressure)
+
+Un seul composant, `WorkScheduler`, plutôt que quatre sous-systèmes
+séparés — en pratique c'est un seul mécanisme : une file d'attente
+bornée avec priorités, des workers limités en nombre, et un verrou par
+ressource pour qu'aucune ressource ne soit jamais touchée par deux tâches
+en même temps, quel que soit le nombre de workers libres.
+
+```
+src/Auren.Contracts/WorkScheduler.cs
+```
+
+**Honnêteté sur la portée de 023 (Resource Governor)** : cet environnement
+n'a pas d'accès natif à la télémétrie CPU/GPU/VRAM réelle (ça demande des
+API spécifiques à l'OS — compteurs de perf Windows, nvml pour le GPU). Ici,
+"Resource Governor" veut dire limite de concurrence — combien de tâches
+s'exécutent en même temps — plutôt qu'une mesure réelle d'utilisation
+matérielle. Le mécanisme qu'un vrai gouverneur de ressources brancherait
+dessus (une porte qui n'admet du travail que si la capacité le permet)
+est bien construit ; le signal qu'il écoute (un nombre de workers fixe
+aujourd'hui, une vraie télémétrie GPU/CPU dans un système réel) est
+simplifié, et documenté comme tel dans le code.
+
+**Comment ça marche :**
+- **Priorité (022)** : `PriorityQueue` avec Critical > High > Normal > Low, FIFO à priorité égale. Testé avec un seul worker pour rendre l'ordre déterministe — les tâches se terminent bien dans l'ordre `critical, high, normal, low`, pas l'ordre de soumission.
+- **Backpressure (025)** : file bornée par une capacité fixe. Une soumission qui dépasse la capacité est **refusée immédiatement** (`Error="queue_full"`) plutôt que de bloquer indéfiniment ou de grossir sans limite — testé explicitement, avec vérification que le refus ne perturbe pas les tâches déjà en file.
+- **Verrous par ressource (024)** : deux tâches portant la même clé de ressource ne s'exécutent jamais en même temps, même avec des workers libres. Testé avec un compteur partagé : aucun chevauchement détecté sur la même ressource, alors que des ressources différentes démarrent bien en parallèle (fenêtre de chevauchement {'<'}200ms vérifiée).
+- **Gouvernance de concurrence (023, scopée)** : un nombre maximal de tâches en exécution simultanée, quelle que soit la ressource. Testé avec un pic de concurrence mesuré en direct — jamais dépassé.
+- **Résilience** : une tâche qui lève une exception ne fait jamais tomber le worker — testé en soumettant volontairement une tâche qui explose, puis en vérifiant qu'une tâche suivante s'exécute normalement dans la foulée.
+
+**Bug de test trouvé en écrivant les tests — un vrai deadlock, pas cosmétique** : dans le test d'observabilité, j'attendais la complétion d'une tâche mise en file (`await scheduler.SubmitAsync(...)`) *avant* de libérer le verrou qui la débloquait — blocage garanti. `SubmitAsync` retourne une tâche qui ne se termine que quand le *travail* est fini, pas quand il est simplement accepté dans la file ; je confondais les deux. Corrigé en séparant clairement soumission (immédiate) et attente de complétion (après avoir libéré le verrou).
+
+**Branché dans `Core/Program.cs`** : les pings de démo vers les 3 processus enfants passent maintenant par le scheduler (clés de ressource distinctes, donc aucun verrouillage croisé), et le run réel confirme `3/3 scheduled pings succeeded via the real dispatch path`.
+
+**52 tests automatisés au total, tous verts** (4 Core.Tests/001, 8 Secrets.Tests/006-007+013, 4 Policy/008-009-010, 4 Audit/011-012, 5 SQLite/016, 4 KillSwitch/014, 5 EmergencyFreeze/015, 4 Rollback/017, 4 Corruption/018, 4 Backup/019-020, 6 Scheduler/022-025).
+
+### Prochaine étape logique
+**026 (Retry, timeouts et circuit breakers)** — s'applique directement au chemin de dispatch IPC existant. `SendCommandAsync` a déjà un timeout fixe, mais aucune logique de retry pour des échecs transitoires, ni de circuit breaker pour arrêter de marteler un enfant systématiquement en échec.
+
+
+---
+
