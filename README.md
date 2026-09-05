@@ -677,3 +677,38 @@ Le P1 "Cœur V1" est immense (031-139). Candidats naturels pour la suite : **069
 
 ---
 
+## Mise à jour : 069 (Mémoire court terme)
+
+Première capacité "Memory" du P1. Contrairement à la plupart des fiches
+du manuel, celle-ci contenait des exigences réellement spécifiques (pas
+du boilerplate générique) : provenance, confiance, temporalité, scope,
+sensibilité et dernière confirmation par item ; chiffrement au repos
+inconditionnel ; suppression réelle qui retire indexes/caches selon la
+politique. Prises au sérieux, une par une.
+
+```
+src/Auren.Memory/
+  MemoryModels.cs             MemorySensitivity, MemoryItem, MemoryQuery, ScoredMemory
+  ShortTermMemoryStore.cs      Le store : write/query/delete/purge/export, chiffré, gated par policy
+```
+
+**Réutilisation délibérée de l'infrastructure existante plutôt que de tout reconstruire** : métadonnées structurées (scope, provenance, confiance, sensibilité, horodatages) dans SQLite (016), contenu chiffré via le même patron d'enveloppe AES-256-GCM déjà éprouvé par le coffre-fort (`KeyRing` de `Auren.Secrets`, réutilisé tel quel — mais avec son **propre** trousseau de clés, domaine de confiance séparé des identifiants), accès gated par le Policy Engine (008-010), et chaque écriture/lecture/suppression journalisée dans l'audit (011-012) exactement comme n'importe quelle autre action du système.
+
+**Chiffrement inconditionnel, pas conditionné à la sensibilité** : le manuel liste "chiffrement au repos" séparément de "classification de sensibilité" — ce ne sont pas la même exigence. Tout le contenu mémoire est chiffré, quelle que soit sa sensibilité ; celle-ci sert uniquement à calibrer le niveau de risque envoyé au Policy Engine.
+
+**Récupération honnêtement scopée** : "retrieval ciblé puis reranking" sans embeddings/recherche sémantique réelle (ça, c'est la capacité 080, un tout autre chantier) — un score déterministe et testable combinant confiance et fraîcheur (décroissance exponentielle sur ~12h), calculé en déchiffrant puis notant les candidats en mémoire. Légitime uniquement parce que la mémoire court terme est par définition un ensemble petit et borné (récent, par scope) — pas une recherche chiffrée à grande échelle, qui serait une tout autre capacité.
+
+**Suppression réelle, pas un drapeau** : `Delete()` fait un vrai `DELETE FROM memories`, vérifié en lisant directement la base après coup. Expiration (TTL) testée séparément de la suppression explicite : un item expiré disparaît des requêtes immédiatement, mais la ligne elle-même ne part qu'au passage explicite de `PurgeExpired()` — comportement volontaire (appelé à la demande plutôt que par un minuteur en arrière-plan, pour rester déterministe et testable) et documenté comme tel.
+
+**Bug trouvé en écrivant les tests — configuration du test, pas du store** : un grant plafonné à risque `Medium` alors que le test écrivait une mémoire de sensibilité `High` (qui mappe vers un risque `High`) — refusé normalement par le Policy Engine, exactement comme il se doit. Corrigé le grant du test, pas le comportement du store, qui faisait ce qu'on lui demandait.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`** : deux souvenirs écrits (confiance 0.95 et 0.3), le plus confiant ressort en tête du classement au tout premier query, puis suppression réelle confirmée (2 → 1 élément restant).
+
+**76 tests automatisés au total, tous verts** (5 Core.Tests, 8 Secrets.Tests, 59 Contracts.Tests, 4 Memory.Tests).
+
+### Prochaine étape logique
+**070 (Mémoire épisodique)** est la suite naturelle et directement adjacente — la mémoire court terme finit par se consolider vers de la mémoire longue durée. Alternativement, **063-066 (Model Router)** pour commencer à définir l'abstraction de fournisseur LLM.
+
+
+---
+
