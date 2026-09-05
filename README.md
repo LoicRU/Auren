@@ -853,3 +853,54 @@ src/Auren.Contracts/ModelRouting/
 
 ---
 
+## Mise à jour : connexion 063-066 ↔ 067-068 — la boucle d'agent complète
+
+Le Model Router branché sur le Tool Calling : un modèle propose un appel
+d'outil, mais ne s'auto-autorise jamais — exactement le langage du
+manuel pour la capacité 068, rendu concret plutôt qu'aspirationnel.
+
+```
+src/Auren.Core/AgentOrchestrator.cs
+```
+
+**`AgentOrchestrator.RunTurnAsync`** : appelle le Model Router, et si la
+sortie structurée du modèle propose un appel d'outil, fait passer cette
+proposition par exactement le même chemin de dispatch validé que tout le
+reste du système — `ToolRegistry` (validation de schéma) puis Policy
+Engine (autorisation), sans aucun raccourci pour "ça vient du modèle que
+je viens d'appeler".
+
+### Deux vrais bugs trouvés en vérifiant la démo réelle, pas dans des tests isolés
+
+**Bug 1 — `ToolCaller` ne vérifiait jamais qui appelait.** La démo censée
+prouver "une proposition non autorisée est refusée" a en fait **réussi**.
+`ProcessSupervisor.DispatchAsync` n'autorise que le **rôle cible** de
+l'outil (peut-il exécuter cette action), jamais l'identité de l'appelant.
+Le paramètre `caller` de `ToolCaller` était collecté, loggué, puis
+jamais vérifié — n'importe quel appelant pouvait invoquer n'importe quel
+outil tant que la cible avait son propre grant. Un test unitaire antérieur
+passait "par coïncidence" (la cible n'avait aucun grant du tout dans ce
+cas précis), masquant complètement le problème.
+
+Corrigé en ajoutant une vérification explicite au niveau de l'appelant :
+`(caller, "tool:{nom}", "invoke")`, vérifiée **avant** le dispatch, distincte
+du grant de la cible. Un modèle qui propose avec confiance un appel
+parfaitement bien formé à un outil pour lequel l'appelant n'a aucun droit
+est maintenant refusé pour de vrai — vérifié en conditions réelles :
+`rejected: policy_denied: no_matching_grant`, plus aucune exécution
+silencieuse.
+
+**Bug 2 — l'orchestrateur exécutait une proposition même si l'appel modèle sous-jacent avait échoué.** En creusant les logs complets de la démo (pas juste l'issue finale), un appel modèle refusé par manque de grant loggait "every eligible provider failed" — mais l'appel d'outil s'exécutait quand même, car `RunTurnAsync` ne vérifiait jamais `modelResponse.Success` avant de traiter la proposition. Une proposition n'a de sens qu'en lien avec le tour de modèle qui l'a produite ; si ce tour a échoué, il n'y a pas de vraie proposition à exécuter. Corrigé : l'orchestrateur refuse maintenant toute proposition tant que l'appel modèle sous-jacent n'a pas réellement réussi.
+
+**Pourquoi ces deux bugs comptent** : c'est exactement le genre de faille qu'une vérification superficielle ("le résultat final était correct") aurait laissée passer. Les deux ont été trouvés en lisant *tout* le journal de logs d'une démo censée déjà fonctionner, pas en se contentant du message de succès affiché. Corrigés à la source, pas contournés dans une démo ou un test.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, après correction : le tour autorisé exécute réellement (`validated_and_executed`, `pong`), le tour non autorisé est refusé pour la bonne raison (`rejected: policy_denied: no_matching_grant`), et le journal complet ne contient plus qu'une seule ligne `error` — celle, attendue, de la démo du kill switch.
+
+**96 tests automatisés au total, tous verts** (7 Core.Tests, 8 Secrets.Tests, 64 Contracts.Tests, 17 Memory.Tests).
+
+### Prochaine étape logique
+Retour au cluster Memory (074-078, raffinements) ou vers un tout autre domaine du P1. Le P1 audio/voix (031-062) demanderait du vrai matériel/de vrais fournisseurs STT/TTS, hors de portée honnête ici sans intégration réelle.
+
+
+---
+
