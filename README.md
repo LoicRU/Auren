@@ -1046,3 +1046,32 @@ Trois couches indépendantes, chacune ayant dit "oui" jusqu'à la dernière — 
 
 ---
 
+## Mise à jour : 098 (Recherche de fichiers) + 103 (Quota disque)
+
+**Domaine Files complet.** Les deux dernières briques, honnêtement scopées comme le reste du domaine.
+
+```
+src/Auren.Files/FileSearchService.cs   098 — métadonnées + substring, pas d'embeddings réels
+src/Auren.Files/DiskQuotaManager.cs     103 — auto-cleanup qui ne touche jamais les fichiers vivants
+```
+
+**098 — recherche réelle, pas sémantique.** Le manuel demande d'indexer métadonnées, texte et embeddings *séparément* — la moitié embeddings demanderait une vraie recherche vectorielle, absente ici (même raisonnement que l'absence délibérée de la capacité 071 dans le cluster Memory). Ce qui est construit : filtrage par métadonnées (taille, nom, date de modification) et recherche par sous-chaîne dans le contenu texte. Chaque fichier candidat est re-vérifié individuellement contre le scope (défense en profondeur contre un sous-dossier symlinké), les fichiers trop volumineux ou binaires sont ignorés proprement plutôt que de faire planter la recherche entière.
+
+**103 — "sûr" est le mot qui compte.** L'auto-cleanup ne touche **jamais** un fichier vivant de l'utilisateur — seulement les copies dérivées et déjà récupérables d'AUREN (anciennes versions de la capacité 099, anciens éléments de la corbeille de la capacité 100). Pire cas si le nettoyage se déclenche : perte de profondeur d'historique, jamais perte de données que l'utilisateur possède encore. Corbeille d'abord (déjà "partie" du point de vue utilisateur), puis versions les plus anciennes, arrêt dès que l'usage repasse sous le quota.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : recherche par nom trouve 2 rapports, recherche par contenu ("18%") en isole 1 correctement ; 5 écrasements successifs dépassent un quota volontairement minuscule (2000 octets), le nettoyage automatique retire 3 anciennes sauvegardes et repasse sous le quota — le fichier vivant reste intact à 100%, vérifié explicitement.
+
+**Zéro bug** — les 4 nouveaux tests sont passés du premier coup.
+
+**127 tests automatisés au total, tous verts** (9 Core.Tests, 8 Secrets.Tests, 64 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests).
+
+## Le domaine Files (097-103) est maintenant complet
+
+Lecture/écriture/édition, versions automatiques, corbeille réversible, ZIP sécurisé contre les trois attaques nommées par le manuel, scopes/never-touch zones, recherche, quota avec auto-cleanup sûr — sept capacités, connectées au pipeline Tool Calling pour que le Model Router puisse enfin agir sur de vrais fichiers, jamais en s'auto-autorisant.
+
+### Prochaine étape logique
+Un autre domaine du P1 (dev tools 111-118 est probablement le plus honnêtement buildable ensuite — git status/diff, run/build/test sont réels et testables sans matériel ni fournisseur externe), ou une pause pour faire le point sur l'ensemble du projet.
+
+
+---
+
