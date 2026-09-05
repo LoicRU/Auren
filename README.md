@@ -278,3 +278,30 @@ tests/Auren.Contracts.Tests/   4 nouveaux tests automatisés
 
 ---
 
+## Mise à jour : 011 + 012 (journal d'audit + Action Receipts)
+
+Un seul journal, deux types d'entrée — parce qu'un receipt n'a de sens qu'en regard de la décision qui l'a autorisé.
+
+```
+src/Auren.Contracts/
+  AuditModels.cs   AuditEntry, AuditEntryKind (PolicyDecision/ActionReceipt), AuditIntegrityResult
+  AuditLog.cs      Le journal : append-only, chaîné par hash SHA-256, jamais réécrit
+```
+
+**Comment ça marche :**
+- **Append-only réel**, pas basé sur `AtomicFile` : réécrire tout le fichier à chaque entrée serait faux pour un journal d'audit (ça obligerait à garder tout l'historique en mémoire juste pour ajouter une ligne, et ça touche chaque octet historique à chaque écriture). À la place : un vrai JSONL, chaque entrée écrite une fois, forcée sur disque (`FileStream.Flush(true)`), jamais réécrite.
+- **Chaîne de hash inviolable** : chaque entrée contient le hash SHA-256 de l'entrée précédente + son propre contenu. Modifier ou supprimer une entrée passée casse la chaîne à partir de ce point — détectable par `VerifyIntegrity()` sans service de signature externe. Testé pour de vrai : j'ai édité une entrée directement dans le fichier après coup, `VerifyIntegrity()` détecte la falsification et identifie précisément quelle entrée a été modifiée.
+- **Reprise après crash** : si le processus meurt en plein milieu d'une écriture (ligne tronquée), le journal la détecte au chargement, l'ignore, et continue la chaîne depuis la dernière entrée valide — testé en tronquant une ligne au milieu et en vérifiant la reprise propre.
+- **Deux types d'entrée** : `PolicyDecision` (capacité 011 — qui a demandé quoi, autorisé ou refusé, et pourquoi) et `ActionReceipt` (capacité 012 — ce qui s'est réellement passé une fois l'action exécutée). Jamais de contenu sensible dans un receipt — juste "value_returned" ou "written", jamais la valeur elle-même, passé par la même fonction de redaction que les logs en défense en profondeur.
+
+**Branché partout** : `ProcessSupervisor.DispatchAsync` et `SecretsVault.Set/Get/Delete/RotateKey` écrivent tous les deux dans le même journal partagé, créé une fois dans `Core/Program.cs` et vérifié au démarrage (`Audit log integrity verified on startup`).
+
+**Bug trouvé et corrigé** : `StreamWriter` insérait un BOM UTF-8 en tête de fichier par défaut. .NET s'en sort très bien tout seul, mais un outil externe (j'ai testé avec un script `python3` basique, sans .NET) plantait dessus. Corrigé avec un encodage UTF-8 explicitement sans BOM — le fichier `audit.jsonl` est maintenant un JSONL universellement lisible, vérifié avec un script Python indépendant qui parcourt et affiche la chaîne complète décision→résultat pour chaque action du run de démo.
+
+**16 tests automatisés au total, tous verts** (4 Core/001, 4 Secrets/006-007, 4 Policy/008-009-010, 4 Audit/011-012).
+
+### Prochaine étape logique
+**016 (base de données locale)** devient maintenant la priorité technique : le JSON atomique (grants, secrets, état) et le JSONL (audit) fonctionnent bien pour un skeleton mais ne tiendront pas à l'échelle. Alternativement, **013 (Universal Undo / rollback / compensation)** est la suite logique côté sécurité — elle peut s'appuyer directement sur les Action Receipts qu'on vient de construire pour savoir quoi annuler.
+
+---
+
