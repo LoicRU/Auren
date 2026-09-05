@@ -246,3 +246,35 @@ tests/Auren.Secrets.Tests/    4 tests automatisés, mêmes catégories qu'avant
 
 ---
 
+## Mise à jour : 008 + 009 + 010 (Policy Engine central + matrice de risque + permissions temporaires/session/permanentes)
+
+Le manuel les décrit comme un seul mécanisme et c'est ce qu'on a construit : **un** moteur de décision déterministe, utilisé par Core (dispatch de commandes) et par le coffre-fort (lecture/écriture/suppression de secrets) — plus aucune ACL codée en dur nulle part.
+
+```
+src/Auren.Contracts/
+  PolicyModels.cs   Grant, GrantType (Temporary/Session/Permanent), PolicyRequest, PolicyDecision
+  PolicyEngine.cs    Le moteur : GrantPermanent/Session/Temporary, Revoke, Evaluate
+tests/Auren.Contracts.Tests/   4 nouveaux tests automatisés
+```
+
+**Comment ça marche :**
+- Deny-by-default absolu : `Evaluate()` ne retourne jamais "allow" sauf s'il trouve un grant actif, non révoqué, non expiré, non épuisé qui correspond exactement au (rôle, ressource, action, risque) demandé.
+- Trois types de permission (capacité 010) : **Permanent** (jusqu'à révocation), **Session** (expire après une durée), **Temporary** avec un nombre d'utilisations maximal — un grant à usage unique (`maxUses: 1`) ne peut jamais être rejoué, même après un redémarrage : c'est la protection anti-replay exigée par le manuel, testée pour de vrai (utilisé une fois → autorisé ; instance fraîche rechargée depuis le disque → deuxième tentative → refusée).
+- Révocation immédiate et persistée : un grant révoqué reste révoqué après un "crash" simulé (nouvelle instance du moteur chargée depuis le même fichier).
+- Matrice de risque (capacité 009) : chaque grant a un `MaxRisk` — une demande dont le risque dépasse le plafond du grant est refusée même si l'action elle-même est autorisée.
+- Toujours hors LLM : la décision est un lookup déterministe dans une liste de grants, jamais un jugement de modèle.
+
+**Branché partout, plus aucune duplication :**
+- `ProcessSupervisor.DispatchAsync` interroge le moteur central au lieu d'une allow-list locale.
+- `SecretsVault.Set/Get/Delete` interroge le même moteur — lecture = risque Medium, écriture/suppression = risque High (modifier un secret est traité comme plus sensible que le lire).
+- `Auren.Core/Program.cs` initialise le moteur une seule fois au démarrage et distribue les permissions de départ (l'équivalent d'une policy par défaut d'usine) : SessionAgent/Audio/Tools peuvent `ping`, Core a accès complet au coffre `vault:llm/*`, Tools peut seulement y **lire**. La démo au démarrage le prouve concrètement : `Tools read success=True, Tools write success=False`.
+
+**Bug trouvé et corrigé en cours de route** : le préfixe de ressource `secret:llm/*` que j'avais choisi entrait en collision avec le regex de redaction des logs (qui cherche justement des motifs `secret:valeur`) — résultat, les noms de ressources apparaissaient tronqués dans les logs (`secret:llm/a***REDACTED***`), sans aucune fuite réelle mais en cassant la lisibilité. Renommé en `vault:llm/*` partout ; les logs sont maintenant parfaitement lisibles tout en gardant la redaction intacte pour les vraies valeurs de secrets.
+
+**12 tests automatisés au total, tous verts** (4 Core/001, 4 Secrets/006-007, 4 Policy/008-009-010).
+
+### Prochaine étape logique
+**011 (Action provenance et journal d'audit)** — le Policy Engine logue déjà chaque décision avec correlation_id, mais il n'existe pas encore de journal d'audit consultable et immuable séparé des logs applicatifs. C'est la fondation naturelle suivante, et **016 (base de données locale)** commence à devenir nécessaire : le JSON atomique fonctionne bien pour un skeleton mais ne tiendra pas à l'échelle (des milliers de grants, de secrets, d'événements).
+
+---
+
