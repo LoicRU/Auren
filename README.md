@@ -449,3 +449,38 @@ src/Auren.Contracts/Sqlite/DatabaseHealth.cs   Détection de corruption + mise e
 
 ---
 
+## Mise à jour : 019 + 020 (Backups chiffrés et snapshots + RTO/RPO)
+
+Le manuel exige explicitement : *"Restaurer réellement sur une
+installation propre ; un backup non restauré en test n'est pas considéré
+valide."* Pris au mot — les tests ne créent pas juste un fichier de
+backup, ils le restaurent vraiment sur un chemin totalement séparé et
+vérifient que les données réelles sont là.
+
+```
+src/Auren.Contracts/Sqlite/EncryptedBackup.cs   Backup/restore chiffré par phrase de passe
+```
+
+**Décision d'architecture clé** : chiffrement par phrase de passe
+(PBKDF2 + AES-256-GCM), **pas** le `IMasterKeyProtector` basé sur DPAPI
+que le coffre-fort utilise. Une clé DPAPI est liée au compte Windows qui
+l'a créée — elle n'existe tout simplement pas sur une autre machine.
+C'est exactement le scénario "installation propre" que cette capacité
+doit gérer. Un backup portable a besoin d'une clé portable ; une phrase
+de passe détenue par l'opérateur en est une.
+
+**Comment ça marche :**
+- `SqliteDatabase.SnapshotTo()` utilise `VACUUM INTO` — natif SQLite, copie complète et cohérente en une seule opération atomique, sûre même avec des écrivains concurrents actifs. Pas de copie de fichier brute qui risquerait de capturer un état incomplet en mode WAL.
+- Format de fichier : métadonnées (horodatage, description) en clair, suivies du contenu chiffré. **Volontairement non chiffrées** — un horodatage de création n'est pas sensible, et les laisser lisibles permet à un outil de supervision de vérifier la fraîcheur d'un backup (RPO) sans jamais avoir besoin de la phrase de passe.
+- `Restore()` chronomètre systématiquement la durée complète (RTO — le chiffre qu'un opérateur voudrait vraiment connaître : combien de temps avant d'être de nouveau opérationnel) et **vérifie l'intégrité réelle** du résultat avant de le considérer valide — jamais de fichier restauré-mais-possiblement-cassé laissé en place.
+- Mauvaise phrase de passe ou fichier corrompu : AES-GCM refuse de produire quoi que ce soit plutôt que de déchiffrer silencieusement vers du charabia — testé dans les deux cas, avec vérification qu'aucun fichier partiel n'est laissé à l'emplacement cible.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`** : backup de `policy.db` (avec ses vrais grants), restauration sur un répertoire totalement séparé (`demo-clean-install/`), puis requête directe sur la base restaurée — **6 vrais grants récupérés**, pas juste un fichier déplacé. Durée de restauration mesurée et logguée (141ms dans ce run).
+
+**34 tests automatisés au total dans Auren.Contracts.Tests (46 sur l'ensemble du projet), tous verts** (4 Policy/008-009-010, 4 Audit/011-012, 5 SQLite/016, 4 KillSwitch/014, 5 EmergencyFreeze/015, 4 Rollback/017, 4 Corruption/018, 4 Backup/019-020, plus 4 Core.Tests/001 et 8 Secrets.Tests/006-007+013 dans leurs projets respectifs).
+
+### Prochaine étape logique
+La couche SQLite (016-020) est maintenant complète : versionnée, réversible, auto-détectante de corruption, sauvegardable et restaurable pour de vrai. La suite naturelle sort de ce bloc "résilience DB" : **026 (Retry, timeouts et circuit breakers)** sur le chemin de dispatch IPC existant, ou **029 (Diagnostic bundle reproductible)** qui pourrait maintenant agréger l'état de tous ces sous-systèmes (santé DB, grants actifs, statut kill switch/freeze, dernières entrées d'audit) en un seul artefact de diagnostic.
+
+---
+
