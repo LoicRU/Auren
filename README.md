@@ -526,3 +526,40 @@ simplifié, et documenté comme tel dans le code.
 
 ---
 
+## Mise à jour : 026 (Retry, timeouts et circuit breakers)
+
+Enveloppe tout appel de type IPC (sujet/ressource → résultat) avec un
+timeout par tentative, un retry à backoff exponentiel, et un disjoncteur
+par clé de ressource.
+
+```
+src/Auren.Contracts/ResilientExecutor.cs
+```
+
+**Décision de conception importante** : **ne jamais retenter un refus
+déterministe** (`policy_denied`, `kill_switch_engaged`,
+`category_frozen`). Rien ne serait différent à une deuxième tentative —
+retenter serait au mieux inutile, au pire ressemblerait à une tentative
+de forcer un refus délibéré. Seuls les échecs qui ressemblent à des
+problèmes transitoires (timeout, erreur générique, exception) sont
+retentés, et seuls ceux-là comptent contre le disjoncteur — un refus de
+policy n'est pas une preuve que la ressource est en mauvaise santé.
+
+**Comment ça marche :**
+- Chaque tentative a son propre timeout, appliqué via un `CancellationTokenSource` lié — testé en vérifiant qu'un appel qui bloque 10s avec un timeout de 100ms est bien annulé et rapporté en moins de 2s, pas laissé à traîner.
+- Backoff exponentiel entre tentatives.
+- Disjoncteur par clé de ressource : après un seuil d'échecs consécutifs, il s'ouvre — les appels suivants échouent **immédiatement, sans même invoquer l'action** — testé en comptant les appels réels : le compteur n'augmente plus une fois le disjoncteur ouvert.
+- Après un délai de repos, un appel d'essai est autorisé (semi-ouvert) : succès → fermeture complète, échec → réouverture immédiate. Testé dans les deux sens.
+
+**Branché dans `Core/Program.cs` avec de vrais échecs IPC, pas seulement des tests unitaires** : un refus de policy passé par l'exécuteur confirme qu'il n'est jamais retenté (`policy_denied: no_matching_grant`, une seule tentative). Puis trois vrais échecs IPC réels (action `crash`, gérée par l'enfant Tools et renvoyée comme échec normal) ouvrent le disjoncteur, et l'appel suivant échoue en `circuit_open` sans même recontacter le processus enfant.
+
+**Décompte des tests corrigé** : en préparant cette mise à jour, j'ai remarqué que mon décompte cumulé affichait "13 SQLite/016" dans plusieurs sections précédentes du journal — une erreur d'addition, la vraie valeur est 5. Corrigé partout dans ce document, avec les totaux cumulés recalculés à chaque étape historique plutôt que juste au dernier chiffre, pour que le journal reste vérifiable.
+
+**58 tests automatisés au total, tous verts** (4 Core.Tests/001, 8 Secrets.Tests/006-007+013, 4 Policy/008-009-010, 4 Audit/011-012, 5 SQLite/016, 4 KillSwitch/014, 5 EmergencyFreeze/015, 4 Rollback/017, 4 Corruption/018, 4 Backup/019-020, 6 Scheduler/022-025, 6 Resilience/026).
+
+### Prochaine étape logique
+Le bloc "résilience opérationnelle" du P0 (021-028) est maintenant presque complet — il ne reste que **029 (Diagnostic bundle reproductible)**, qui pourrait agréger l'état de tous les sous-systèmes construits (santé DB, grants actifs, statut kill switch/freeze/circuit breakers, dernières entrées d'audit) en un seul artefact exportable, et **030 (Tests d'acceptation et DoD automatisée)**, qui formaliserait "tous les tests passent depuis un build propre" comme un vrai critère d'acceptation vérifiable en une commande.
+
+
+---
+
