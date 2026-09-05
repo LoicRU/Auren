@@ -210,3 +210,39 @@ D'après l'ordre de dépendances du manuel : **002 (convention un fichier = une 
 
 ---
 
+## Mise à jour : 006 + 007 (coffre-fort de secrets + rotation de clés)
+
+Construites ensemble car couplées : le coffre a besoin de clés, la rotation
+n'a de sens que pour un coffre.
+
+```
+src/Auren.Secrets/
+  MasterKeyProtector.cs       Interface + factory (choisit l'implémentation selon l'OS)
+  DpapiMasterKeyProtector.cs  Windows DPAPI réel, via P/Invoke direct (pas de NuGet)
+  DevFileMasterKeyProtector.cs  Fallback dev/Linux — PAS pour la prod, signalé comme tel
+  KeyRing.cs                  Versions de DEK (capacité 007) : rotation, historique conservé
+  SecretsVault.cs             Chiffrement enveloppe AES-256-GCM, ACL deny-by-default (capacité 006)
+tests/Auren.Secrets.Tests/    4 tests automatisés, mêmes catégories qu'avant
+```
+
+**Comment ça marche :**
+- Chiffrement enveloppe : chaque secret est chiffré (AES-256-GCM) avec une DEK ; la DEK est elle-même protégée par le `IMasterKeyProtector` (DPAPI sur Windows, jamais en clair sur disque).
+- Rotation sûre à l'interruption : `RotateKey()` persiste d'abord la nouvelle version de clé dans le KeyRing (les anciennes secrets restent lisibles avec l'ancienne DEK, toujours conservée), *puis seulement* ré-chiffre tous les secrets. Un crash entre les deux ne corrompt rien — il laisse juste `HasPendingRotation = true`, un état dégradé explicite et détectable, jamais une perte de données. Testé pour de vrai : le test crash-recovery interrompt réellement la rotation via une injection de crash, recharge une instance fraîche depuis le disque, et vérifie que l'ancien secret est toujours lisible.
+- ACL deny-by-default par préfixe de nom + rôle appelant (ex: `llm/` accessible seulement à `Core` et `Tools`) — décision déterministe, jamais confiée à un LLM, conformément à l'exigence du manuel.
+- Aucune valeur de secret n'est jamais passée au logger, sous aucun chemin de code — vérifié par un test qui injecte une valeur canary et scanne tout le log capturé pour son absence.
+- DPAPI implémenté par P/Invoke direct contre `crypt32.dll` (pas de package NuGet `ProtectedData`, indisponible dans cet environnement sans accès réseau) — compile partout, ne s'exécute que sur Windows (gardé par `OperatingSystem.IsWindows()`).
+
+**Branché dans Core** : au démarrage, `Auren.Core` initialise le vault, écrit et relit un secret de démonstration — visible dans les logs (`Secret 'llm/demo_provider_key' written/read by Core`), sans jamais logger la valeur.
+
+**8 tests automatisés au total, tous verts** (4 pour Core/001, 4 pour Secrets/006-007).
+
+### Ce qui reste à faire avant une vraie utilisation
+- `DevFileMasterKeyProtector` doit être remplacé par un vrai keystore OS sur toute plateforme non-Windows avant un déploiement réel (actuellement : fallback dev uniquement, clairement logué comme tel).
+- Pas encore de rotation automatique planifiée (capacité 007 mentionne aussi la détection de compromission — pas implémentée ici, seulement l'API `RotateKey()` manuelle).
+- L'ACL est codée en dur au démarrage de Core ; elle devra venir du Policy Engine central (capacité 008) une fois celui-ci construit.
+
+### Prochaine étape logique
+**008 (Policy Engine central)** — actuellement un stub minimal (allow-list statique) existe déjà dans `Auren.Contracts.PolicyEngine`. C'est la prochaine fondation naturelle : elle remplacera à la fois l'allow-list de commandes de Core et l'ACL codée en dur du vault par un seul moteur de décision central, ce que plusieurs capacités (008, 009, 010) référencent explicitement comme prérequis.
+
+---
+
