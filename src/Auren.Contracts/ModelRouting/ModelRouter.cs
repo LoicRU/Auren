@@ -29,9 +29,12 @@ public sealed class ModelRouter
     private readonly ResilientExecutor _resilientExecutor;
     private readonly AuditLog _auditLog;
     private readonly StructuredLogger _logger;
+    private readonly TimeSpan _localProviderTimeout;
+    private readonly TimeSpan _cloudProviderTimeout;
 
     public ModelRouter(PolicyEngine policy, EmergencyFreeze freeze, AuditLog auditLog, StructuredLogger logger,
-        int circuitFailureThreshold = 3, TimeSpan? circuitOpenDuration = null)
+        int circuitFailureThreshold = 3, TimeSpan? circuitOpenDuration = null,
+        TimeSpan? localProviderTimeout = null, TimeSpan? cloudProviderTimeout = null)
     {
         _policy = policy;
         _freeze = freeze;
@@ -39,6 +42,17 @@ public sealed class ModelRouter
         _logger = logger;
         _circuitBreaker = new CircuitBreaker(circuitFailureThreshold, circuitOpenDuration ?? TimeSpan.FromSeconds(30));
         _resilientExecutor = new ResilientExecutor(_circuitBreaker, logger);
+        // Local providers (a real model actually running on this machine)
+        // genuinely vary more in response time than a cloud API — found
+        // the hard way: a local model timed out at 30s during a real run
+        // because the machine was busy compiling something else at that
+        // exact moment, then answered normally seconds later once that
+        // load passed. A cloud API that's still not answering after 30s
+        // is unusual and worth failing fast on; a local one under real
+        // system load isn't. Both overridable for testing without
+        // needing to wait out a real 30-60s timeout.
+        _localProviderTimeout = localProviderTimeout ?? TimeSpan.FromSeconds(60);
+        _cloudProviderTimeout = cloudProviderTimeout ?? TimeSpan.FromSeconds(30);
     }
 
     public void RegisterProvider(ModelProviderProfile profile, IModelProvider provider) =>
@@ -91,8 +105,17 @@ public sealed class ModelRouter
                 continue;
             }
 
+            // Local providers (a real model actually running on this
+            // machine) genuinely vary more in response time than a cloud
+            // API — found the hard way: a local model timed out at 30s
+            // during a real run because the machine was busy compiling
+            // something else at that exact moment, then answered normally
+            // seconds later once that load passed. A cloud API that's
+            // still not answering after 30s is unusual and worth failing
+            // fast on; a local one under real system load isn't.
+            var perAttemptTimeout = profile.Location == ProviderLocation.Local ? _localProviderTimeout : _cloudProviderTimeout;
             var result = await _resilientExecutor.ExecuteAsync(
-                resource, maxAttempts: 2, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(200),
+                resource, maxAttempts: 2, perAttemptTimeout, TimeSpan.FromMilliseconds(200),
                 async innerCt =>
                 {
                     var response = await provider.CompleteAsync(request, innerCt);

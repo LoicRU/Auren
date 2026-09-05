@@ -258,6 +258,10 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("model router tie-break: two zero-cost providers under Cost priority resolve to the higher-quality one, not registration order", passed, detail));
 }
 {
+    var (passed, detail) = await TestModelRouterLocalProvidersGetLongerTimeout();
+    results.Add(("model router timeout: local providers get a longer per-attempt timeout than cloud providers, verified with real (short) delays", passed, detail));
+}
+{
     var (passed, detail) = await TestModelRouterFailoverToLocalWhenCloudFails();
     results.Add(("model router failover: a real cloud failure falls over to the local provider, not a mocked success path", passed, detail));
 }
@@ -2266,6 +2270,51 @@ async Task<(bool, string)> TestModelRouterTiedCostBreaksByQuality()
     return (ok, ok ? "" : $"result.Success={result.Success} result.ProviderUsed={result.ProviderUsed} (expected high-quality-free despite being registered second)");
 }
 
+/// <summary>
+/// Found on a real user's machine: a real local model timed out at the
+/// old flat 30s per-attempt timeout because the machine was briefly busy
+/// with something else (a real `dotnet build` running as part of the
+/// same demo), then answered normally seconds later. Local providers now
+/// get a longer per-attempt timeout than cloud providers. Proven here
+/// with real (short, millisecond-scale) delays rather than waiting out
+/// an actual 30-60s timeout: two providers with the IDENTICAL real
+/// latency (150ms), but only the local one's timeout (300ms) comfortably
+/// covers it — the cloud one's timeout (50ms) does not.
+/// </summary>
+async Task<(bool, string)> TestModelRouterLocalProvidersGetLongerTimeout()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var delay = TimeSpan.FromMilliseconds(150);
+
+    var (_, localPolicy, _, localFreeze, localAuditLog) = NewFullStack(logger, NewTempDir());
+    localPolicy.GrantPermanent(ProcessRole.SessionAgent, "model:slow-local", ["complete"], RiskLevel.Low, "test");
+    var localOnlyRouter = new ModelRouter(localPolicy, localFreeze, localAuditLog, logger,
+        localProviderTimeout: TimeSpan.FromMilliseconds(300), cloudProviderTimeout: TimeSpan.FromMilliseconds(50));
+    localOnlyRouter.RegisterProvider(
+        new ModelProviderProfile { Name = "slow-local", Location = ProviderLocation.Local, QualityScore = 0.5, CostPerCall = 0.0, TypicalLatency = delay, HandlesConfidentialData = true },
+        new DelayedModelProvider(delay));
+
+    var (_, cloudPolicy, _, cloudFreeze, cloudAuditLog) = NewFullStack(logger, NewTempDir());
+    cloudPolicy.GrantPermanent(ProcessRole.SessionAgent, "model:slow-cloud", ["complete"], RiskLevel.Medium, "test");
+    var cloudOnlyRouter = new ModelRouter(cloudPolicy, cloudFreeze, cloudAuditLog, logger,
+        localProviderTimeout: TimeSpan.FromMilliseconds(300), cloudProviderTimeout: TimeSpan.FromMilliseconds(50));
+    cloudOnlyRouter.RegisterProvider(
+        new ModelProviderProfile { Name = "slow-cloud", Location = ProviderLocation.Cloud, QualityScore = 0.5, CostPerCall = 1.0, TypicalLatency = delay, HandlesConfidentialData = false },
+        new DelayedModelProvider(delay));
+
+    var localResult = await localOnlyRouter.RouteAsync(ProcessRole.SessionAgent,
+        new ModelRequest { Prompt = "hi", Priority = RoutingPriority.Quality }, CancellationToken.None);
+    var cloudResult = await cloudOnlyRouter.RouteAsync(ProcessRole.SessionAgent,
+        new ModelRequest { Prompt = "hi", Priority = RoutingPriority.Quality }, CancellationToken.None);
+
+    var ok = localResult.Success && localResult.ProviderUsed == "slow-local"
+        && !cloudResult.Success && cloudResult.Error == "all_providers_failed";
+
+    return (ok, ok ? "" :
+        $"localResult.Success={localResult.Success} localResult.ProviderUsed={localResult.ProviderUsed} " +
+        $"cloudResult.Success={cloudResult.Success} cloudResult.Error={cloudResult.Error}");
+}
+
 async Task<(bool, string)> TestModelRouterFailoverToLocalWhenCloudFails()
 {
     var logger = new StructuredLogger(ProcessRole.Core);
@@ -2702,5 +2751,14 @@ sealed class FakeHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage
         LastRequest = request;
         LastRequestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
         return respond(request);
+    }
+}
+
+sealed class DelayedModelProvider(TimeSpan delay) : IModelProvider
+{
+    public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken ct)
+    {
+        await Task.Delay(delay, ct);
+        return new ModelResponse { Success = true, Output = "delayed response" };
     }
 }
