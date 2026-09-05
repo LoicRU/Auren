@@ -975,3 +975,47 @@ Sortir du cluster Memory vers un autre domaine du P1 — ou une nouvelle passe q
 
 ---
 
+## Nouveau domaine : 097 + 099 + 100 + 101 + 102 (Fichiers)
+
+Sortie du cluster Memory vers le domaine Files — le plus honnêtement
+buildable du reste du P1 : pas de matériel audio, pas de vraie API cloud,
+juste de vraies opérations sur disque, testées pour de vrai. Ça donne
+aussi enfin une utilité réelle au processus `Tools`, qui ne faisait que
+du ping/crash de démo jusqu'ici.
+
+```
+src/Auren.Files/
+  FileScopePolicy.cs       102 — la porte déterministe, hors LLM
+  FileGateway.cs             097 + 099 + 100 — lecture/écriture/suppression
+  SecureZipExtractor.cs      101 — protection path traversal/symlink/zip bomb
+  FileMigrations.cs          Migrations combinées pour files.db
+```
+
+**Fiches les plus riches en détails spécifiques rencontrées depuis le
+début** (pas du boilerplate générique) : canonicalisation de chemins,
+défense symlink, "modification externe entre preview et write" comme cas
+limite explicite, et pour le ZIP — `../`, symlinks, ratio de compression
+extrême, nombre de fichiers énorme, cités nommément. Prises au mot, une
+par une.
+
+**102 — la porte déterministe.** `FileScopePolicy.Check()` canonicalise le chemin demandé (résout les `..`) **et**, pour tout ce qui existe déjà sur disque, résout la chaîne complète de symlinks jusqu'à sa cible finale — avant toute vérification. Un symlink placé *à l'intérieur* d'une racine autorisée mais pointant *à l'extérieur* est intercepté ici, pas seulement un test textuel "commence par". Une zone never-touch imbriquée dans une racine par ailleurs autorisée reste interdite. Testé avec un vrai symlink créé sur disque, pas simulé.
+
+**097 + 099 + 100 — lecture/écriture/suppression, jamais destructif.** Chaque écrasement sauvegarde d'abord le contenu précédent (version réelle, restaurable). Chaque suppression déplace vers une corbeille gérée par AUREN plutôt que d'appeler la suppression OS — testé avec une vraie restauration depuis la corbeille, pas juste un flag. Le cas limite "modification externe entre preview et write" est une vraie défense de concurrence optimiste : une écriture porte le hash du contenu lu en preview, et si le fichier a changé entre-temps, l'écriture est refusée plutôt que d'écraser silencieusement un changement jamais vu par l'appelant.
+
+**101 — les trois attaques nommées par le manuel, une par une :**
+- **Path traversal (zip slip)** : la destination de chaque entrée est canonicalisée et vérifiée avant extraction — testé avec une vraie entrée `../../escape-attempt.txt`.
+- **Symlinks** : les entrées marquées symlink dans leurs bits de mode Unix (stockés dans les attributs externes ZIP) sont rejetées d'emblée — testé avec une vraie entrée aux bits `S_IFLNK` positionnés.
+- **Zip bombs** : ratio de compression, taille totale décompressée et nombre de fichiers sont tous vérifiés contre les métadonnées déclarées par l'archive **avant** toute décompression — testé avec un vrai fichier de 20 Mo de zéros compressé (ratio réel, pas simulé).
+
+**Tout-ou-rien** : une archive dont 99% du contenu est bénin et 1% malveillant est refusée en entier — jamais d'extraction partielle.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue du kill switch) : écriture, écrasement avec sauvegarde réelle, écriture périmée refusée (`modified_externally`), suppression vers la corbeille puis restauration réelle, et une archive malveillante avec une entrée bénigne + une tentative d'évasion — refusée en bloc, zéro fichier extrait.
+
+**121 tests automatisés au total, tous verts** (7 Core.Tests, 8 Secrets.Tests, 64 Contracts.Tests, 27 Memory.Tests, 15 Files.Tests). `Auren.Files.Tests` ajouté à l'outil d'acceptance.
+
+### Prochaine étape logique
+**098 (recherche de fichiers)** et **103 (quota disque)** compléteraient le domaine Files. Alternativement, exposer `FileGateway` comme de vrais outils via `ToolRegistry`/`ToolCaller` (067) donnerait au Model Router (063-066) une vraie capacité d'agir sur le système de fichiers, pas juste sur `ping`.
+
+
+---
+
