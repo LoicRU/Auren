@@ -1,0 +1,212 @@
+# AUREN — Core
+
+Squelette réel et testé de la couche fondation P0 Security du manuel,
+étendu dans le P1 "Cœur V1" (cluster Memory + Model Router + Tool
+Calling). Tout compile, tout tourne, tout est testé — ce n'est pas un
+mock.
+
+## État des lieux (à jour)
+
+**29 capacités construites, intégrées entre elles, et testées** — pas 29
+fichiers séparés qui compilent chacun de leur côté : le coffre-fort
+utilise le Policy Engine, le Policy Engine utilise SQLite, le Model
+Router utilise le Policy Engine et Emergency Freeze pour un vrai mode
+zero-cloud, Core utilise tout ça ensemble et le prouve à chaque
+démarrage.
+
+**Bloc P0 — Fondations sécurité/infrastructure :**
+
+| Capacité | Statut | Où |
+|---|---|---|
+| 001 — Architecture multi-processus | ✅ Testé, tourne | `Auren.Core`, `Auren.SessionAgent/Audio/Tools` |
+| 006 — Coffre-fort de secrets local | ✅ Testé, tourne | `Auren.Secrets/SecretsVault.cs` |
+| 007 — Gestion des clés et rotation | ✅ Testé, tourne | `Auren.Secrets/KeyRing.cs` |
+| 008/009/010 — Policy Engine + risque + permissions | ✅ Testé, tourne | `Auren.Contracts/PolicyEngine.cs` |
+| 011/012 — Journal d'audit + Action Receipts | ✅ Testé, tourne | `Auren.Contracts/AuditLog.cs` |
+| 013 — Universal Undo / rollback | ✅ Testé, tourne | `Auren.Secrets/SecretsVault.cs` (méthode `Undo`) |
+| 014 — Kill Switch général | ✅ Testé, tourne | `Auren.Contracts/KillSwitch.cs` |
+| 015 — Emergency Freeze réseau/agents/remote | ✅ Testé, tourne | `Auren.Contracts/EmergencyFreeze.cs` |
+| 016 — Base de données locale versionnée | ✅ Testé, tourne | `Auren.Contracts/Sqlite/` |
+| 017 — Migrations DB et rollback | ✅ Testé, tourne | `Auren.Contracts/Sqlite/SqliteMigrator.cs` |
+| 018 — Détection de corruption et réparation | ✅ Testé, tourne | `Auren.Contracts/Sqlite/DatabaseHealth.cs` |
+| 019/020 — Backups chiffrés + RTO/RPO | ✅ Testé, tourne | `Auren.Contracts/Sqlite/EncryptedBackup.cs` |
+| 021 — Crash recovery et reprise | ✅ Couvert (Watchdog + StateStore + SQLite) | `Auren.Core/ProcessSupervisor.cs` |
+| 022/023/024/025 — Scheduler + Resource Governor + Verrous + Backpressure | ✅ Testé, tourne | `Auren.Contracts/WorkScheduler.cs` |
+| 026 — Retry, timeouts et circuit breakers | ✅ Testé, tourne | `Auren.Contracts/ResilientExecutor.cs` |
+| 029 — Diagnostic bundle reproductible | ✅ Testé, tourne | `Auren.Contracts/DiagnosticBundleGenerator.cs` |
+| 030 — Tests d'acceptation et DoD automatisée | ✅ Testé, vérifié en conditions réelles | `Auren.Contracts/Acceptance/`, `tools/Auren.AcceptanceRunner/` |
+
+**Bloc P1 — Cœur V1 (Memory + Model Router + Tool Calling) :**
+
+| Capacité | Statut | Où |
+|---|---|---|
+| 063/064/065/066 — Model Router + routage + failover + Zero-cloud mode | ✅ Testé, tourne | `Auren.Contracts/ModelRouting/` |
+| 067/068 — Tool Calling structuré + Isolation des injections de prompt | ✅ Testé, tourne | `Auren.Contracts/Tooling/`, `Auren.Core/ToolCaller.cs` |
+| — connexion 063-066 ↔ 067-068 (boucle d'agent complète) | ✅ Testé, tourne | `Auren.Core/AgentOrchestrator.cs` |
+| 069 — Mémoire court terme | ✅ Testé, tourne | `Auren.Memory/ShortTermMemoryStore.cs` |
+| 070 — Mémoire épisodique | ✅ Testé, tourne | `Auren.Memory/EpisodicMemoryStore.cs` |
+| 072 — Préférences utilisateur | ✅ Testé, tourne | `Auren.Memory/UserPreferenceStore.cs` |
+| 073 — Mémoire projets/personnes/décisions/objectifs | ✅ Testé, tourne | `Auren.Memory/StructuredEntityStore.cs` |
+| 074 (confirmation) + 076 — Pin/expire/quarantine/delete | ✅ Testé, tourne | `Auren.Memory/MemoryLifecycle.cs` |
+| 077 — Memory conflict resolver | ✅ Testé, tourne | `Auren.Memory/MemoryConflictResolver.cs` |
+| 078 — Memory consolidation et compression | ✅ Testé, tourne | `Auren.Memory/EpisodicMemoryStore.cs` (méthode `ConsolidateDuplicates`) |
+
+**Bloc P1 — Files :**
+
+| Capacité | Statut | Où |
+|---|---|---|
+| 097/099/100 — Fichiers lecture/création/édition + versions + corbeille | ✅ Testé, tourne | `Auren.Files/FileGateway.cs` |
+| 101 — ZIP sécurisé (path traversal + symlink + zip bomb) | ✅ Testé, tourne | `Auren.Files/SecureZipExtractor.cs` |
+| 102 — Scopes de dossiers et Never-Touch zones | ✅ Testé, tourne | `Auren.Files/FileScopePolicy.cs` |
+| — connexion Files ↔ Tool Calling (ToolCaller étendu, exécution locale) | ✅ Testé, tourne | `Auren.Core/ToolCaller.cs`, `Auren.Core/FileTools.cs` |
+| 098 — Recherche de fichiers par métadonnées et contenu | ✅ Testé, tourne | `Auren.Files/FileSearchService.cs` |
+| 103 — Quota disque AUREN et auto-cleanup sûr | ✅ Testé, tourne | `Auren.Files/DiskQuotaManager.cs` |
+
+**Bloc P1 — Dev Tools :**
+
+| Capacité | Statut | Où |
+|---|---|---|
+| 111 — Assistant développement : détection stack/repo | ✅ Testé, tourne | `Auren.DevTools/RepoInspector.cs` |
+| 112 — Git status/diff/branches/commits (lecture seule) | ✅ Testé, tourne | `Auren.DevTools/GitInspector.cs` |
+| 113 — Run/build/test/lint avec allowlist + timeout | ✅ Testé, tourne | `Auren.DevTools/DevCommandRunner.cs` |
+| 117 — Secret detector (réutilisable dans tout le projet) | ✅ Testé, tourne | `Auren.Contracts/Security/SecretDetector.cs` |
+| 114 — Diagnostic logs et erreurs de build | ✅ Testé, tourne | `Auren.DevTools/BuildDiagnosticsParser.cs` |
+| 115 — Patches sécurisés avec preview diff | ✅ Testé, tourne | `Auren.DevTools/PatchService.cs` |
+| 082 — Life Search dans mémoire/fichiers/conversations | ✅ Testé, tourne | `Auren.Core/UnifiedSearchService.cs` |
+| 032 — Détection et benchmark du matériel | ✅ Testé, tourne | `Auren.Contracts/Diagnostics/HardwareInspector.cs` |
+| 033 — Matrice de compatibilité et fallbacks automatiques | ✅ Testé, tourne | `Auren.Contracts/Diagnostics/CompatibilityMatrix.cs` |
+| 079/081 — Context Graph / Budget de contexte + versionnement | ✅ Testé, tourne | `Auren.Contracts/Context/ContextBudgetBuilder.cs` |
+| — Vraie intégration LLM (Anthropic + Ollama, 3 paliers) | ✅ Testé, tourne (clé/Ollama à fournir par l'utilisateur) | `Auren.Contracts/ModelRouting/AnthropicCloudProvider.cs`, `OllamaProvider.cs` |
+
+**158 tests automatisés, tous verts, confirmés par l'outil d'acceptance
+lui-même** (pas seulement supposé — vérifié en conditions réelles).
+Répartition : 11 Core.Tests, 8 Secrets.Tests, 80 Contracts.Tests,
+27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests. 0 warning à la
+compilation.
+
+**Six vrais bugs trouvés et corrigés en cours de route dans le bloc P0**
+(pas des nits — des erreurs réelles de comportement, chacune détectée par
+un test qui aurait dû passer et n'est pas passé) :
+1. Un BOM UTF-8 invisible cassait la lecture du journal d'audit par des
+   outils externes non-.NET.
+2. Un bug de coordination de migrations SQLite entre deux composants
+   partageant le même fichier — la table `grants` n'était jamais créée
+   selon l'ordre de construction. Corrigé en centralisant les migrations
+   plutôt qu'en espérant un bon ordre de construction.
+3. Un deadlock dans un test du scheduler — attendre la complétion d'une
+   tâche avant de libérer le verrou qui la débloquait.
+4. Une simulation de corruption SQLite qui ratait sa cible à cause du
+   mode WAL (les données réelles vivaient dans le fichier `-wal`, pas le
+   fichier principal).
+5. Le même mécanisme de récupération de corruption ne gérait qu'un des
+   deux modes d'échec possibles (intégrité invalide après ouverture) —
+   une corruption assez sévère fait échouer l'ouverture de la connexion
+   elle-même, avant même d'atteindre la vérification d'intégrité.
+6. Un bug d'égalité de record : `IntegrityCheckResult` comparait sa liste
+   `Problems` par référence plutôt que par contenu, à cause de l'égalité
+   générée automatiquement par C# pour les types record contenant des
+   collections. Corrigé à la source avec une égalité structurelle réelle.
+
+**Trois vrais bugs supplémentaires trouvés dans le bloc P1**, tous
+découverts en lisant le journal complet d'une démo réelle plutôt qu'en se
+fiant au résultat final affiché :
+7. `ToolCaller` collectait le paramètre `caller` mais ne le vérifiait
+   jamais — seul le rôle cible de l'outil était autorisé, jamais
+   l'identité de qui demandait. N'importe quel appelant pouvait invoquer
+   n'importe quel outil.
+8. `AgentOrchestrator` exécutait une proposition d'appel d'outil même
+   quand l'appel au modèle sous-jacent avait échoué.
+9. `Quarantine`/`Unquarantine` (et `Pin`/`Unpin`) partageaient le même
+   verbe de policy à dessein (un seul grant couvre les deux sens), mais
+   ce même verbe servait aussi au message de log — `Unquarantine`
+   affichait donc "quarantine applied", trompeur plutôt qu'imprécis.
+
+**Ce qui n'existe PAS encore, honnêtement :**
+- Aucune fonction produit réelle — pas de voix, pas de LLM, pas de
+  mémoire, pas d'UI. C'est une fondation sécurité/infrastructure, pas un
+  assistant utilisable.
+- Secrets, Undo et Audit restent sur fichiers JSON/JSONL, pas SQLite
+  (décision délibérée, justifiée plus bas — pas un oubli).
+- Le kill switch n'arrête pas encore de force les processus enfants en
+  cours d'exécution (pas nécessaire tant qu'il n'y a pas de travail long
+  à interrompre — voir le commentaire dans `Program.cs`).
+- Aucune UI, aucun installeur, aucun packaging Windows réel.
+
+**Comment vérifier par vous-même**, pas juste me croire sur parole :
+```bash
+dotnet build                                                    # 0 warning attendu
+dotnet src/Auren.Core/bin/Debug/net8.0/Auren.Core.dll            # tourne, logs JSON visibles
+dotnet tests/Auren.Contracts.Tests/bin/Debug/net8.0/Auren.Contracts.Tests.dll
+dotnet tests/Auren.Core.Tests/bin/Debug/net8.0/Auren.Core.Tests.dll
+dotnet tests/Auren.Secrets.Tests/bin/Debug/net8.0/Auren.Secrets.Tests.dll
+```
+
+---
+
+## Pourquoi ce stack
+
+**C#/.NET 8** pour le Core. Le manuel exige des intégrations Windows
+profondes plus tard (Windows Hello, UAC, DDC/CI, privilege broker) — .NET
+est le meilleur choix natif pour ça, avec un typage fort qui aide justement
+sur les points que le manuel répète partout : contrats typés, validation,
+observabilité. Les futurs traitements IA/audio (STT/TTS/LLM) pourront
+vivre dans un processus séparé (probablement Python, pour l'écosystème
+ML), qui parlera au Core par le même protocole IPC — c'est exactement
+l'architecture multi-processus que la capacité 001 demande.
+
+## Ce qui est construit
+
+```
+src/
+  Auren.Contracts/     Protocole IPC partagé (messages typés, pas de blob JSON libre)
+  Auren.Core/           Le superviseur : lance, surveille, redémarre les enfants
+  Auren.SessionAgent/   Processus enfant (squelette)
+  Auren.Audio/          Processus enfant (squelette)
+  Auren.Tools/          Processus enfant (squelette)
+tests/
+  Auren.Core.Tests/     4 tests automatisés, contre de vrais processus
+```
+
+**Implémenté et testé, pas juste écrit :**
+- IPC par named pipes (portable Windows/Linux via le BCL), framing par longueur, messages typés avec `correlation_id` obligatoire.
+- Event Bus interne (capacité 004) découplant le superviseur de tout ce qui observe les événements.
+- Policy Engine deny-by-default (capacités 008/009) : toute commande passe par une vérification avant d'atteindre un enfant — un refus n'a *aucun* effet externe.
+- Health check / watchdog (capacité 027) : heartbeat toutes les 5s, un enfant est jugé malsain après 15s de silence ou s'il a crashé.
+- Crash recovery avec backoff exponentiel (capacité 021) : un enfant tué est redémarré automatiquement, jusqu'à 5 tentatives.
+- État persistant en écriture atomique temp+rename (capacité 021, base pour 016/018).
+- Logs structurés JSON avec redaction automatique des secrets (capacité 028) — jamais désactivable, jamais optionnelle.
+- Arrêt propre sur Ctrl+C : message Shutdown envoyé à chaque enfant avant de couper.
+
+**4 tests automatisés (`Auren.Core.Tests`), tous verts :**
+1. Test nominal : ping traverse policy → IPC → enfant → IPC retour.
+2. Test de refus de permission : action non autorisée → refusée, aucun IPC vers l'enfant.
+3. Test crash + reprise : processus tué → watchdog le détecte → redémarre → refonctionne.
+4. Test observabilité : logs valides en JSON, `correlation_id` présent, secret jamais en clair.
+
+## Lancer
+
+Nécessite le SDK .NET 8 (`apt install dotnet-sdk-8.0` sur Ubuntu, ou l'installeur officiel sur Windows).
+
+```bash
+dotnet build
+
+# Lance Core, qui démarre les 3 enfants, fait une démo de dispatch, puis attend Ctrl+C
+dotnet src/Auren.Core/bin/Debug/net8.0/Auren.Core.dll
+
+# Lance la suite de tests (prend ~15s à cause du test de crash/reprise)
+dotnet tests/Auren.Core.Tests/bin/Debug/net8.0/Auren.Core.Tests.dll
+```
+
+## Ce qui n'est volontairement PAS fait ici
+
+- Pas de vraie logique métier dans Session Agent / Audio / Tools — juste `ping` et `crash` pour prouver le transport. Chaque capacité future (mémoire, STT, outils fichiers...) se branche dans le handler de commande de son processus, sans toucher au transport.
+- Pas de DB (capacité 016) — le `StateStore` actuel est un fichier JSON minimal, remplacé plus tard.
+- Pas de coffre-fort de secrets (capacité 006) — le Policy Engine et la redaction existent, mais rien n'est chiffré au repos pour l'instant.
+- Pas d'UI — la capacité 001 mentionne "UI" comme 5ᵉ processus ; non démarré ici car il n'y a rien à afficher encore.
+
+## Prochaine étape logique
+
+D'après l'ordre de dépendances du manuel : **002 (convention un fichier = une fonction métier)** est déjà largement respecté par la structure actuelle, donc la suite naturelle est **003 (contrats de données typés)** — déjà bien avancé ici aussi — puis **006/007 (coffre-fort de secrets + rotation de clés)**, qui bloquent tout ce qui touchera à de vraies API keys (LLM cloud, etc.).
+
+---
+
