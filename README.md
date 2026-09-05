@@ -788,3 +788,33 @@ surface pour de nouveaux bugs.
 
 ---
 
+## Mise à jour : 073 (Mémoire projets / personnes / décisions / objectifs)
+
+Contrairement à 072 (préférences, pure composition), cette capacité
+ajoute réellement quelque chose de nouveau par-dessus la mémoire
+épisodique : des entités **typées** (Projet/Personne/Décision/Objectif)
+et un **graphe de relations** simple entre elles — exactement ce que le
+manuel demande ("graphe de relations") sans avoir besoin d'une vraie
+base de données de graphe.
+
+```
+src/Auren.Memory/StructuredEntityStore.cs
+```
+
+**Comment ça marche :**
+- Chaque entité est un JSON structuré (`EntityRecord` : type, nom, attributs libres, IDs des entités liées) stocké comme `Content` d'une mémoire épisodique — hérite gratuitement de la provenance, la confiance, la correction/historique, le chiffrement au repos et le contrôle d'accès déjà construits en 070, sans dupliquer aucune de ces mécaniques.
+- **Relations résolues par simple lookup d'ID**, pas une vraie traversée de graphe — une décision référence l'ID du projet auquel elle appartient ; `GetRelated()` retourne les entités que la cible référence. Suffisant et honnête pour l'échelle actuelle (un espace de travail = un ensemble borné d'entités), pas prétendu être plus que ça.
+- **Correction héritée telle quelle** : corriger la justification d'une décision crée une nouvelle version, l'ancienne reste dans l'historique — testé explicitement, même garantie que 070/072.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`** : un projet et une décision qui le référence sont enregistrés, la relation se résout dans le bon sens (`relates to 1 entity — the project`), puis la justification de la décision est corrigée et l'historique complet en garde bien les 2 versions.
+
+**Zéro bug cette fois encore** — les 4 nouveaux tests, plus le test de persistance après "redémarrage" incluant la résolution de relations, sont passés du premier coup.
+
+**89 tests automatisés au total, tous verts, confirmés par l'outil d'acceptance lui-même** (5 Core.Tests, 8 Secrets.Tests, 59 Contracts.Tests, 17 Memory.Tests).
+
+### Prochaine étape logique
+Le cluster Memory (069-073) forme maintenant une fondation cohérente : court-terme, épisodique, préférences, entités structurées. Les capacités suivantes du cluster (074-078 : provenance/confiance, temporal validity, pin/expire/quarantine, conflict resolver, consolidation) sont surtout des **raffinements** de ce qui existe déjà plutôt que de nouveaux sous-systèmes. Sortir du cluster Memory vers **063-066 (Model Router)** deviendrait la prochaine vraie diversification — définir l'abstraction de fournisseur LLM, sans nécessairement de vraie clé API pour commencer.
+
+
+---
+
