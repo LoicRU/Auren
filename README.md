@@ -712,3 +712,33 @@ src/Auren.Memory/
 
 ---
 
+## Mise à jour : 070 (Mémoire épisodique)
+
+Même texte générique que 069 dans le manuel, mais le concept diffère
+clairement : permanente (pas de TTL), liée à des événements précis
+(`OccurredUtc` distinct de `CreatedUtc`), et doit gérer la correction et
+la contradiction sans jamais perdre l'historique — le cas limite
+explicitement nommé "souvenir contradictoire" du manuel.
+
+```
+src/Auren.Memory/
+  EpisodicMemoryStore.cs   Record/Correct/Query/GetHistory/Delete/ConsolidateFromShortTerm
+  MemoryMigrations.cs        Migrations combinées pour les deux stores partageant memory.db
+```
+
+**Aucune correction en place — jamais.** `Correct()` écrit une **nouvelle** ligne et relie les deux dans les deux sens (`SupersedesMemoryId` / `SupersededByMemoryId`). Les requêtes "que sait-on maintenant" ne remontent que le bout courant de chaque chaîne ; `GetHistory()` retrouve la chaîne complète, dans l'ordre, sans rien perdre. Une tentative de corriger une version déjà remplacée est refusée (`already_superseded`) — les corrections ne s'appliquent qu'au bout courant d'une chaîne, jamais à une version historique.
+
+**Migrations combinées appliquées correctement cette fois** : `ShortTermMemoryStore` et `EpisodicMemoryStore` partagent le même fichier `memory.db`. J'ai appliqué directement la leçon apprise avec Policy Engine/Kill Switch (voir la mise à jour 014) — chaque store expose sa migration comme champ statique, `MemoryMigrations.ApplyAll()` les applique ensemble une seule fois, aucune dépendance à l'ordre de construction. Zéro bug cette fois, la leçon a servi.
+
+**"Les écritures passent par validation/consolidation" pris au concret** : `ConsolidateFromShortTerm()` est le vrai chemin de promotion depuis la mémoire éphémère (069) vers la mémoire permanente — pas juste documenté comme une intention. La provenance de l'item court-terme est préservée et annotée (`consolidated:short-term/{provenance-originale}`), jamais perdue.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`** : le souvenir court-terme survivant de la démo précédente est consolidé, un événement est enregistré puis corrigé — la requête courante ne montre que la version corrigée (`March 15th`), mais l'historique complet en garde bien les 2 versions, rien n'est perdu.
+
+**81 tests automatisés au total, tous verts, confirmés par l'outil d'acceptance lui-même** (5 Core.Tests, 8 Secrets.Tests, 59 Contracts.Tests, 9 Memory.Tests).
+
+### Prochaine étape logique
+**071 (Mémoire sémantique)** complète naturellement le trio court-terme/épisodique/sémantique — mais nécessiterait un vrai index vectoriel ou une recherche par embeddings, hors de portée sans un vrai fournisseur ML. **072 (Préférences utilisateur)** est probablement plus honnêtement buildable maintenant : un cas d'usage concret et borné de la mémoire épisodique déjà construite plutôt qu'un nouveau sous-système.
+
+
+---
+
