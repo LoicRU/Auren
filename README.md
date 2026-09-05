@@ -1115,3 +1115,39 @@ src/Auren.DevTools/
 
 ---
 
+## Mise à jour : 114 (Diagnostic de build structuré) + 115 (Patches sécurisés avec preview diff)
+
+**Domaine Dev Tools presque complet.** 116 (AST/symbol index/call graph) reste hors de portée honnête sans Roslyn, qui demanderait un accès NuGet indisponible ici — documenté comme tel plutôt que simulé.
+
+```
+src/Auren.DevTools/UnifiedDiffGenerator.cs   Diff unifié par LCS, écrit de zéro (pas de paquet NuGet disponible)
+src/Auren.DevTools/PatchService.cs             115 — preview obligatoire avant toute écriture
+src/Auren.DevTools/BuildDiagnosticsParser.cs   114 — analyse du vrai format MSBuild
+```
+
+**115 — réutilise la concurrence optimiste plutôt que d'en inventer une deuxième.** `Preview()` ne modifie jamais rien ; `Apply()` transmet directement le hash capturé à la preview vers le mécanisme déjà construit en 099 (`FileGateway.WriteFile`). Le cas limite "patch généré sur version de fichier devenue obsolète", explicitement nommé par le manuel, est donc répondu par exactement le même mécanisme qui répond déjà à une écriture normale périmée — pas un second chemin parallèle qui pourrait diverger du premier.
+
+**114 — analyse la vraie sortie MSBuild, pas une simulation.** Testé en compilant pour de vrai un projet C# volontairement cassé et en extrayant le vrai `CS0103` de la vraie sortie du compilateur.
+
+### Deux vrais bugs trouvés en vérifiant la démo réelle, aucun dans `BuildDiagnosticsParser` lui-même
+
+**Bug 1 — restauration NuGet bloquée.** Un projet autonome hors du dépôt AUREN tente par défaut de restaurer depuis `nuget.org`, bloqué par les restrictions réseau du bac à sable (403 Forbidden). Corrigé en ajoutant un `NuGet.Config` local avec `<clear/>` — une application console basique n'a besoin d'aucun paquet, juste d'aucune tentative de restauration contre une source inatteignable.
+
+**Bug 2 — mauvais diagnostic de ma part.** La démo affichait `exitCode=-1` et j'ai d'abord cru à un timeout. En réalité, `-1` est une sentinelle générique utilisée par **tous** les chemins de refus (allowlist, scope, policy) — je n'avais jamais loggé le champ `Error` réel. La vraie cause : `command:dotnet` n'était accordé à aucun rôle, seul `command:git` l'était. Trouvé en ajoutant un vrai chronomètre autour de l'appel (0,0 seconde écoulée — clairement pas un vrai timeout) plutôt que de continuer à deviner. Corrigé le grant manquant, et le message de log affiche maintenant systématiquement `Error` et `TimedOut` pour ne plus jamais avoir à deviner.
+
+**Une vraie découverte, pas un bug** : une fois le build réellement exécuté, `BuildDiagnosticsParser` a extrait **2** erreurs identiques au lieu d'1 attendue — parce que `dotnet build` imprime réellement chaque diagnostic deux fois (une fois pendant la compilation, une fois dans son résumé "Build FAILED"). Mon test l'anticipait déjà (`>= 1`), mais présenter la même erreur deux fois à un appelant serait redondant. Ajout d'une déduplication réelle dans le parseur, testée avec une assertion stricte (`== 1`) plutôt que la tolérance précédente.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : un patch prévisualisé puis appliqué avec sauvegarde réelle, et un vrai build cassé compilé en 2 secondes avec exactement 1 erreur `CS0103` correctement dédupliquée.
+
+**142 tests automatisés au total, tous verts** (9 Core.Tests, 8 Secrets.Tests, 66 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests).
+
+## Le domaine Dev Tools (111-115, 117) est maintenant complet, honnêtement
+
+Détection de stack/repo, git en lecture seule, exécution contrôlée avec allowlist, diagnostic de build structuré, patches sécurisés avec preview obligatoire, détection de secrets réutilisable dans tout le projet. 116 (AST/call graph) et 118 (impact analysis) restent hors de portée sans Roslyn/NuGet — documentés comme tels plutôt que simulés.
+
+### Prochaine étape logique
+Un autre domaine du P1, ou une pause pour faire le point sur l'ensemble du projet.
+
+
+---
+
