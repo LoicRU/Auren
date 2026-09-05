@@ -1019,3 +1019,30 @@ par une.
 
 ---
 
+## Connexion : le domaine Files (097-102) branché sur le Tool Calling (067/068)
+
+**Extension architecturale, pas juste une nouvelle capacité.** Jusqu'ici, `ToolCaller` ne savait dispatcher que vers un processus enfant via IPC — impossible d'exposer un service Core-résident comme `FileGateway` en tant qu'outil. `ToolDefinition` accepte maintenant deux modes d'exécution : dispatch IPC classique (rôle cible + action) ou exécuteur local enregistré (`ToolCaller.RegisterLocalTool`), invoqué directement en process. Les deux passent par exactement les mêmes deux couches de vérification — validation de schéma déterministe, puis autorisation au niveau de l'appelant — avant que l'un ou l'autre chemin d'exécution ne soit même envisagé.
+
+```
+src/Auren.Core/ToolCaller.cs   étendu : delegate LocalToolExecutor + RegisterLocalTool
+src/Auren.Core/FileTools.cs    read_file / write_file / delete_file exposés comme de vrais outils
+```
+
+**La démonstration de sécurité la plus forte de tout le projet jusqu'ici.** Un modèle qui propose un `ping` ne propose rien d'important. Un modèle qui propose une écriture de fichier propose quelque chose avec de vrais enjeux — et c'est exactement ce test/cette démo prouve : l'appelant (`SessionAgent`) est autorisé **généreusement** — droit d'invoquer `write_file`, grant de policy `file:*` maximal. Rien au niveau du Policy Engine ne s'oppose à la proposition. Le modèle propose ensuite d'écrire vers un chemin qui, une fois canonicalisé, sort du workspace (`../escaped-via-agent.txt`). Seul `FileScopePolicy`, à l'intérieur de `FileGateway` lui-même, dit non — vérifié en conditions réelles, log complet relu ligne par ligne :
+
+```
+Policy allowed: SessionAgent action='invoke' on 'tool:write_file' ...
+Tool call 'write_file' validated and authorized for SessionAgent; executing locally.
+File write denied by scope policy: '.../files-workspace/../escaped-via-agent.txt' (outside_scope).
+```
+
+Trois couches indépendantes, chacune ayant dit "oui" jusqu'à la dernière — c'est exactement l'architecture "le modèle peut proposer mais ne peut jamais s'auto-autoriser" du manuel, avec de vrais enjeux plutôt qu'un ping de démonstration.
+
+**123 tests automatisés au total, tous verts** (9 Core.Tests, 8 Secrets.Tests, 64 Contracts.Tests, 27 Memory.Tests, 15 Files.Tests).
+
+### Prochaine étape logique
+**098 (recherche de fichiers)** et **103 (quota disque)** compléteraient le domaine Files. Ou une nouvelle passe qualité complète, étant donné l'ampleur des changements architecturaux (extension de `ToolDefinition`/`ToolCaller`) apportés dans cette mise à jour.
+
+
+---
+
