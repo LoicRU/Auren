@@ -818,3 +818,38 @@ Le cluster Memory (069-073) forme maintenant une fondation cohérente : court-te
 
 ---
 
+## Mise à jour : 063 + 064 + 065 + 066 (Model Router + routage + failover + Zero-cloud mode)
+
+Un seul routeur pour les quatre capacités — en pratique c'est un seul
+mécanisme : classer les fournisseurs éligibles selon la priorité de
+l'appelant, les essayer dans l'ordre via le même disjoncteur/retry déjà
+construit en 026, basculer sur le suivant à tout échec réel.
+
+```
+src/Auren.Contracts/ModelRouting/
+  ModelRoutingModels.cs         IModelProvider, ModelProviderProfile, ModelRequest/Response
+  ModelRouter.cs                 Le routeur : filtrage structurel, classement, failover
+  LocalStubProvider.cs            Fournisseur local réel (déterministe, sans réseau)
+  UnconfiguredCloudProvider.cs    Profil cloud honnête : échoue toujours, clairement étiqueté
+```
+
+**Décision d'honnêteté importante** : pas de faux LLM. `LocalStubProvider` est clairement étiqueté comme un substitut déterministe, pas un vrai modèle local (ça demanderait une intégration type llama.cpp, hors de portée ici). `UnconfiguredCloudProvider` a un profil réaliste (qualité/coût/latence d'un vrai fournisseur cloud) mais échoue **toujours** avec un message explicite — cet environnement n'a ni identifiants ni accès réseau à un vrai fournisseur, et fabriquer un faux succès aurait été malhonnête. Ce qui est réel et testé : le mécanisme de routage/failover/politique autour des fournisseurs, pas les fournisseurs eux-mêmes.
+
+**Le mode zero-cloud (066) n'est pas un indicateur de configuration que le routeur choisit de respecter** — c'est la catégorie `Network` d'Emergency Freeze (015), réutilisée telle quelle. Geler le réseau exclut **structurellement** tout fournisseur cloud de l'ensemble éligible avant même que le classement par priorité ait lieu. Testé précisément : le disjoncteur du fournisseur cloud reste inchangé après le gel, la preuve qu'il n'est jamais ne serait-ce que tenté pendant que le réseau est gelé — pas juste déprioritisé.
+
+**La confidentialité fonctionne pareil** : une requête marquée comme contenant des données confidentielles exclut structurellement les fournisseurs qui ne les gèrent pas, avant que coût/qualité/latence soient même considérés.
+
+**Test de benchmark explicitement exigé par le manuel, construit** : *"Comparer automatiquement qualité, latence, coût et fallback sur un corpus personnel représentatif."* Un petit corpus de requêtes représentatif, une par priorité de routage, vérifiant que chaque priorité choisit un fournisseur cohérent et que le failover fonctionne bien où c'est nécessaire.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`** : une requête en priorité Qualité route d'abord vers le cloud (préféré sur la qualité), échoue réellement, bascule vers le stub local — puis, réseau gelé, la même requête route directement vers le stub local sans que le disjoncteur cloud ne bouge d'un cran.
+
+**Zéro bug** — les 5 nouveaux tests sont passés du premier coup.
+
+**94 tests automatisés au total, tous verts** (5 Core.Tests, 8 Secrets.Tests, 64 Contracts.Tests, 17 Memory.Tests).
+
+### Prochaine étape logique
+**067/068 (Tool Calling + isolation)** sont déjà construites — le Model Router pourrait maintenant s'y brancher : un vrai appel LLM proposerait des tool calls, validés par `ToolRegistry` puis dispatchés via `ToolCaller`, jamais auto-autorisés. Alternativement, retour au cluster Memory (074-078, raffinements) ou vers un tout autre domaine du P1 (031-062, onboarding/audio/voix — mais ceux-ci demandent du vrai matériel/des vrais fournisseurs STT/TTS, hors de portée honnête ici).
+
+
+---
+

@@ -1,0 +1,89 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Auren.Contracts.ModelRouting;
+
+/// <summary>
+/// A real local provider — genuine HTTP calls to Ollama's local REST API
+/// (http://localhost:11434 by default), which runs an actual model on
+/// the machine it's installed on, no cloud round-trip. This is the
+/// honest way to build capability 063's "petit modèle/logique locale"
+/// tier: not a fake local model (that would misrepresent what's
+/// happening), and not something this sandbox can run either — it has
+/// no GPU, no downloaded model weights, and no Ollama installation. The
+/// code is real and complete; running it for real requires Ollama
+/// installed on whoever's machine calls it, which in practice means the
+/// user's own computer, not this development sandbox.
+/// </summary>
+public sealed class OllamaProvider : IModelProvider
+{
+    private readonly HttpClient _httpClient;
+    private readonly string _baseUrl;
+    private readonly string _modelName;
+
+    public OllamaProvider(HttpClient httpClient, string modelName, string baseUrl = "http://localhost:11434")
+    {
+        _httpClient = httpClient;
+        _modelName = modelName;
+        _baseUrl = baseUrl.TrimEnd('/');
+    }
+
+    public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken ct)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            var requestBody = new OllamaRequest { Model = _modelName, Prompt = request.Prompt, Stream = false };
+
+            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/generate")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(requestBody, JsonOptions), Encoding.UTF8, "application/json")
+            };
+
+            using var httpResponse = await _httpClient.SendAsync(httpRequest, ct);
+            var responseBody = await httpResponse.Content.ReadAsStringAsync(ct);
+            sw.Stop();
+
+            if (!httpResponse.IsSuccessStatusCode)
+                return new ModelResponse { Success = false, Error = $"ollama_error: HTTP {(int)httpResponse.StatusCode}", ProviderUsed = _modelName, Duration = sw.Elapsed };
+
+            var parsed = JsonSerializer.Deserialize<OllamaResponse>(responseBody, JsonOptions);
+            if (parsed?.Response is null)
+                return new ModelResponse { Success = false, Error = "ollama_error: response had no text content", ProviderUsed = _modelName, Duration = sw.Elapsed };
+
+            return new ModelResponse { Success = true, Output = parsed.Response, ProviderUsed = _modelName, Duration = sw.Elapsed };
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new ModelResponse { Success = false, Error = "timeout", ProviderUsed = _modelName, Duration = sw.Elapsed };
+        }
+        catch (HttpRequestException ex)
+        {
+            // The single most common real failure for this provider:
+            // Ollama isn't running locally. A clear, specific message
+            // rather than a generic network error.
+            return new ModelResponse
+            {
+                Success = false,
+                Error = $"ollama_unreachable: could not connect to {_baseUrl} — is Ollama running? ({ex.Message})",
+                ProviderUsed = _modelName,
+                Duration = sw.Elapsed
+            };
+        }
+    }
+
+    private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+
+    private sealed class OllamaRequest
+    {
+        public required string Model { get; init; }
+        public required string Prompt { get; init; }
+        public required bool Stream { get; init; }
+    }
+
+    private sealed class OllamaResponse
+    {
+        public string? Response { get; init; }
+    }
+}

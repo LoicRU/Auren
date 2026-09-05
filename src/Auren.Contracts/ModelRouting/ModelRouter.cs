@@ -1,0 +1,128 @@
+using Auren.Contracts.Sqlite;
+
+namespace Auren.Contracts.ModelRouting;
+
+/// <summary>
+/// Capabilities 063 (Model Router local/cloud), 064 (routage par
+/// qualité/coût/latence/confidentialité), 065 (failover et mode dégradé),
+/// and 066 (zero-cloud mode) — one router, because in practice they're
+/// one mechanism: rank eligible providers by the caller's stated
+/// priority, try them in order through the exact same retry/circuit
+/// breaker machinery capability 026 already built, and fail over to the
+/// next candidate on any real failure.
+///
+/// Zero-cloud mode is not a settings flag this router chooses to respect
+/// — it's <see cref="EmergencyFreeze"/>'s Network category (capability
+/// 015), reused as-is. Freezing Network structurally removes every Cloud
+/// provider from the eligible set before ranking even happens; there is
+/// no code path where a frozen network still lets a cloud call through.
+/// Confidentiality works the same way: a request marked as containing
+/// confidential data structurally excludes providers that don't handle
+/// confidential data, before cost/quality/latency are even considered.
+/// </summary>
+public sealed class ModelRouter
+{
+    private readonly List<(ModelProviderProfile Profile, IModelProvider Provider)> _providers = [];
+    private readonly PolicyEngine _policy;
+    private readonly EmergencyFreeze _freeze;
+    private readonly CircuitBreaker _circuitBreaker;
+    private readonly ResilientExecutor _resilientExecutor;
+    private readonly AuditLog _auditLog;
+    private readonly StructuredLogger _logger;
+
+    public ModelRouter(PolicyEngine policy, EmergencyFreeze freeze, AuditLog auditLog, StructuredLogger logger,
+        int circuitFailureThreshold = 3, TimeSpan? circuitOpenDuration = null)
+    {
+        _policy = policy;
+        _freeze = freeze;
+        _auditLog = auditLog;
+        _logger = logger;
+        _circuitBreaker = new CircuitBreaker(circuitFailureThreshold, circuitOpenDuration ?? TimeSpan.FromSeconds(30));
+        _resilientExecutor = new ResilientExecutor(_circuitBreaker, logger);
+    }
+
+    public void RegisterProvider(ModelProviderProfile profile, IModelProvider provider) =>
+        _providers.Add((profile, provider));
+
+    public IReadOnlyList<ModelProviderProfile> RegisteredProviders => _providers.Select(p => p.Profile).ToList();
+
+    public CircuitStatus GetProviderCircuitStatus(string providerName) =>
+        _circuitBreaker.GetStatus($"model:{providerName}");
+
+    public async Task<ModelResponse> RouteAsync(ProcessRole caller, ModelRequest request, CancellationToken ct, string? correlationId = null)
+    {
+        correlationId ??= Guid.NewGuid().ToString("N");
+        var networkFrozen = _freeze.IsFrozen(FreezeCategory.Network);
+
+        // Structural filtering first — nothing about ranking-by-priority
+        // below ever sees an ineligible provider in the first place.
+        var eligible = _providers
+            .Where(p => !networkFrozen || p.Profile.Location == ProviderLocation.Local)
+            .Where(p => !request.ContainsConfidentialData || p.Profile.HandlesConfidentialData)
+            .ToList();
+
+        if (eligible.Count == 0)
+        {
+            _logger.Warn(
+                $"Model routing: no eligible provider (networkFrozen={networkFrozen}, confidentialData={request.ContainsConfidentialData}).",
+                correlationId);
+            _auditLog.AppendActionReceipt(correlationId, caller, "model:*", "complete", false, "no_eligible_provider");
+            return new ModelResponse { Success = false, Error = "no_eligible_provider" };
+        }
+
+        var ordered = Rank(eligible, request.Priority);
+
+        foreach (var (profile, provider) in ordered)
+        {
+            var resource = $"model:{profile.Name}";
+            var decision = _policy.Evaluate(new PolicyRequest
+            {
+                Subject = caller,
+                Resource = resource,
+                Action = "complete",
+                Risk = profile.Location == ProviderLocation.Cloud ? RiskLevel.Medium : RiskLevel.Low,
+                Category = profile.Location == ProviderLocation.Cloud ? FreezeCategory.Network : null
+            }, correlationId);
+            _auditLog.AppendPolicyDecision(correlationId, caller, resource, "complete", decision.Allowed, decision.Reason);
+
+            if (!decision.Allowed)
+            {
+                _logger.Info($"Model routing: provider '{profile.Name}' skipped (policy denied: {decision.Reason}).", correlationId);
+                continue;
+            }
+
+            var result = await _resilientExecutor.ExecuteAsync(
+                resource, maxAttempts: 2, TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(200),
+                async innerCt =>
+                {
+                    var response = await provider.CompleteAsync(request, innerCt);
+                    return new CommandResultPayload { Success = response.Success, Error = response.Error, ResultJson = response.Output };
+                },
+                ct, correlationId);
+
+            if (result.Success)
+            {
+                _logger.Info($"Model routing: completed via '{profile.Name}' (priority={request.Priority}).", correlationId);
+                _auditLog.AppendActionReceipt(correlationId, caller, resource, "complete", true, $"provider={profile.Name}");
+                return new ModelResponse { Success = true, Output = result.ResultJson, ProviderUsed = profile.Name };
+            }
+
+            _logger.Warn($"Model routing: provider '{profile.Name}' failed ({result.Error}); failing over to next candidate.", correlationId);
+        }
+
+        _logger.Error("Model routing: every eligible provider failed. Degraded state — no completion available.", correlationId);
+        _auditLog.AppendActionReceipt(correlationId, caller, "model:*", "complete", false, "all_providers_failed");
+        return new ModelResponse { Success = false, Error = "all_providers_failed" };
+    }
+
+    private static IEnumerable<(ModelProviderProfile Profile, IModelProvider Provider)> Rank(
+        List<(ModelProviderProfile Profile, IModelProvider Provider)> eligible, RoutingPriority priority) => priority switch
+    {
+        RoutingPriority.Quality => eligible.OrderByDescending(p => p.Profile.QualityScore),
+        RoutingPriority.Cost => eligible.OrderBy(p => p.Profile.CostPerCall),
+        RoutingPriority.Latency => eligible.OrderBy(p => p.Profile.TypicalLatency),
+        // Balanced: quality per unit cost, treating free/local providers
+        // as maximally cost-efficient rather than dividing by zero.
+        _ => eligible.OrderByDescending(p => p.Profile.QualityScore / Math.Max(0.01, p.Profile.CostPerCall))
+    };
+}
