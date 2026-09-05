@@ -1198,3 +1198,26 @@ src/Auren.Contracts/Diagnostics/CompatibilityMatrix.cs      033 — décisions d
 
 ---
 
+## Mise à jour : 079 + 081 (Context Graph / Budget de contexte + versionnement)
+
+Contrairement au reste du cluster Memory, ces deux fiches contenaient une exigence distinctive et réellement buildable : *"calculer un budget de contexte par requête et tracer exactement combien de tokens ont été alloués à system, mémoire, historique, outils et réserve de sortie."*
+
+```
+src/Auren.Contracts/Context/ContextBudgetBuilder.cs
+```
+
+**L'étape d'assemblage finale qui relie tout ce qui a été construit** — Memory (069-078) et Files (097-103) via `UnifiedSearchService` (082), plus `ToolRegistry` (067) — à ce qui serait effectivement envoyé à un modèle. Estimation de tokens honnête (~4 caractères/token, l'heuristique standard pour les tokenizers de type GPT — pas un vrai tokenizer, ça demanderait une table de vocabulaire/BPE inaccessible ici, documenté comme approximation, jamais présenté comme un compte exact).
+
+**Vrai bug de logique trouvé par les tests, pas cosmétique.** `AllocateCategory` retourne `AllocatedTokens` comme le plafond *offert* à une catégorie. Mon premier `Build()` soustrayait ce plafond entier du pool restant après chaque catégorie — donnant à System la totalité du pool comme plafond (puisqu'il n'avait pas de part fixe), puis traitant tout ce plafond comme "dépensé" même si le contenu réel ne faisait que 8 tokens. Résultat : la mémoire recevait un budget de zéro et son contenu, qui tenait pourtant largement, se retrouvait tronqué à une chaîne vide. Corrigé en donnant à System un plafond fixe raisonnable (5% du budget total, minimum 200 tokens) et en ne déduisant du pool que l'usage *réel*, jamais le plafond offert.
+
+**081 — versionnement pris au concret.** `SchemaVersion` est une constante vérifiable, et reconstruire un plan à partir de la requête identique est testé comme étant rigoureusement reproductible (égalité stricte de chaque allocation, pas seulement des totaux).
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : contenu réel tiré de la recherche unifiée et du registre d'outils, budget alloué correctement à travers les 5 catégories, aucune catégorie n'engloutit les autres, reconstruction confirmée identique.
+
+**153 tests automatisés au total, tous verts** (11 Core.Tests, 8 Secrets.Tests, 75 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests).
+
+### Prochaine étape logique
+La majorité de ce qui est honnêtement buildable sans matériel réel, clé API ou paquet NuGet inaccessible est maintenant couverte. Le reste du P1 (audio/voix, vision écran, navigateur, AST/Roslyn, email/calendrier) demanderait l'une de ces trois choses.
+
+---
+
