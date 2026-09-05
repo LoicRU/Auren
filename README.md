@@ -1221,3 +1221,33 @@ La majorité de ce qui est honnêtement buildable sans matériel réel, clé API
 
 ---
 
+## Mise à jour : vraie intégration LLM (guidée par l'utilisateur)
+
+**Première capacité de cette session construite en mode collaboratif**, sur demande explicite : *"on va faire tout ce qui demande mon aide maintenant, tu vas me guider."* Trois vrais paliers de modèle, remplaçant les stubs — exactement le langage du manuel : *"utiliser petit modèle/router ou logique locale avant modèle premium."*
+
+```
+src/Auren.Contracts/ModelRouting/AnthropicCloudProvider.cs   Vrais appels HTTP vers l'API Anthropic
+src/Auren.Contracts/ModelRouting/OllamaProvider.cs             Vrais appels HTTP vers Ollama en local
+```
+
+**Aucun paquet NuGet nécessaire.** Les deux API sont du REST/JSON pur — `HttpClient` et `System.Text.Json` suffisent, tous deux dans le framework .NET de base. Ça a permis de construire et tester le vrai code d'intégration **directement dans ce bac à sable**, sans attendre un environnement de développement local.
+
+**Trois paliers réels enregistrés dans le Model Router :**
+- `cloud-fast` (Claude Haiku) — rapide, économique, la moitié "petit modèle" du manuel
+- `cloud-premium` (Claude Opus) — la meilleure qualité disponible
+- `local-ollama` — un vrai modèle tournant en local via Ollama, zéro coût, zéro réseau, confidentialité maximale
+
+**La clé API n'est jamais dans le code, jamais loguée.** Lue une seule fois depuis la variable d'environnement `ANTHROPIC_API_KEY` au démarrage ; seul le fait qu'elle soit présente ou non est loggé, jamais sa valeur.
+
+**Testé sans avoir besoin d'une vraie clé** : un faux `HttpMessageHandler` capture les requêtes réelles envoyées par `AnthropicCloudProvider` et vérifie qu'elles respectent exactement le contrat de la vraie API (en-têtes `x-api-key`/`anthropic-version`, structure JSON du corps), puis simule des réponses au format exact d'une vraie réponse Anthropic (succès et erreur d'authentification) pour vérifier l'analyse. Le test d'Ollama va plus loin : une vraie tentative de connexion contre un port où rien n'écoute, un vrai `HttpRequestException` intercepté et rapporté clairement — pas simulé.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : sans clé fournie dans ce bac à sable, `cloud-premium` et `cloud-fast` échouent proprement avec `provider_not_configured`, `local-ollama` tente une vraie connexion et reçoit un vrai `Connection refused` (Ollama n'est pas installé ici), puis le routeur bascule vers le stub déterministe qui réussit — exactement la chaîne de repli honnête attendue.
+
+**Ce qu'il te reste à faire, toi :**
+1. **Pour activer les vrais appels cloud** : fournir une clé `ANTHROPIC_API_KEY` via une variable d'environnement, jamais collée dans le chat.
+2. **Pour activer le palier local** : installer [Ollama](https://ollama.com) sur ta propre machine, télécharger un modèle (`ollama pull llama3`), lancer `ollama serve`. Le code est déjà prêt à s'y connecter.
+
+**158 tests automatisés au total, tous verts** (11 Core.Tests, 8 Secrets.Tests, 80 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests).
+
+### Prochaine étape
+Guider l'utilisateur pour tester sur sa propre machine Windows (audio, DPAPI réel, Windows Hello), ou débloquer NuGet en local pour Roslyn/navigateur automatisé.
