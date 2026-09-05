@@ -325,3 +325,37 @@ Implémentée sur le coffre-fort, où elle a un sens concret — pas forcée sur
 
 ---
 
+## Mise à jour : 016 (base de données locale et schéma versionné)
+
+Le changement d'architecture annoncé. SQLite en local, via P/Invoke direct contre `libsqlite3` — **aucun package NuGet**, même Microsoft.Data.Sqlite est indisponible sans accès réseau à nuget.org. Même technique que le DPAPI de Windows : liaison native directe.
+
+```
+src/Auren.Contracts/Sqlite/
+  NativeSqlite.cs     P/Invoke brut contre libsqlite3 (résolution automatique OS Windows/Linux/macOS)
+  SqliteDatabase.cs    Connexion, requêtes paramétrées, transactions BEGIN IMMEDIATE/COMMIT/ROLLBACK
+  SqliteMigrator.cs    Migrations versionnées via PRAGMA user_version natif de SQLite
+```
+
+**Comment ça marche :**
+- **Zéro dépendance externe** : j'ai d'abord validé le P/Invoke avec un smoke test isolé (open/create/insert/query/close) avant de construire quoi que ce soit dessus. Sur Linux, résout contre `libsqlite3.so.0` déjà présent nativement dans Ubuntu. Sur Windows, une vraie installation embarquerait `sqlite3.dll` à côté de l'exécutable — quelques centaines de Ko, domaine public, exactement ce que fait n'importe quel binding SQLite.
+- **Mode WAL** activé à l'ouverture de chaque connexion (`PRAGMA journal_mode=WAL`) — répond directement à l'exigence du manuel "journal/WAL ou transaction pour état critique".
+- **Migrations versionnées** via `PRAGMA user_version` — pas besoin d'une table séparée pour tracker le schéma, SQLite le fait nativement. Chaque migration tourne dans sa propre transaction ; un crash en plein milieu ne laisse jamais le schéma dans un état intermédiaire — testé en faisant littéralement planter une migration après une `CREATE TABLE` mais avant sa fin : au rechargement, la table n'existe pas (rollback complet), `user_version` est resté à l'ancienne valeur, et remigrer fonctionne proprement.
+- **Transactions sûres par construction** : `BEGIN IMMEDIATE` au constructeur, `ROLLBACK` automatique au `Dispose()` si `Commit()` n'a jamais été appelé — une transaction abandonnée par une exception ne peut pas rester à moitié appliquée. Testé avec une violation de contrainte `UNIQUE` en plein milieu d'une transaction à deux insertions : zéro ligne insérée au final, même la première.
+- **Concurrence réelle testée** : 8 threads, 25 incréments chacun, connexions séparées vers le même fichier, `busy_timeout` de 5s pour sérialiser au lieu d'échouer immédiatement en `SQLITE_BUSY`. Résultat final vérifié = exactement la somme attendue, zéro update perdu.
+
+**Premier vrai consommateur : le Policy Engine migré de JSON à SQLite.** Pas seulement une infrastructure posée sans usage — `PolicyEngine` (008/009/010) utilise maintenant une vraie table `grants` avec index, au lieu de réécrire un fichier JSON entier à chaque grant/révocation/consommation. La logique de décision (deny-by-default, matching de pattern, plafond de risque) reste identique ; seul le stockage a changé. Vérifié avec `sqlite3` en ligne de commande, indépendamment de tout code .NET :
+```
+SessionAgent|process:SessionAgent|["ping"]|0|Permanent|0
+Core|vault:llm/*|["read","write","delete","undo"]|2|Permanent|0
+Tools|vault:llm/*|["read"]|1|Permanent|0
+```
+
+**Ce qui reste sur JSON/JSONL pour l'instant** : secrets (chiffrement + rotation), undo, et le journal d'audit (qui a de bonnes raisons de rester append-only plutôt que transactionnel). Migrer ces composants vers une base SQLite partagée est possible plus tard, mais demande de coordonner la numérotation des versions de migration entre composants — j'ai délibérément laissé le Policy Engine posséder son propre fichier `policy.db` dédié plutôt que de complexifier ça prématurément.
+
+**25 tests automatisés au total, tous verts** (4 Core/001, 4 Secrets/006-007, 4 Policy/008-009-010, 4 Audit/011-012, 4 Undo/013, 5 SQLite/016 dédiés, plus tous les tests existants qui passent maintenant sur le nouveau stockage SQLite).
+
+### Prochaine étape logique
+**014 (Kill Switch général)** — vue dans l'index juste après 013, c'est la dernière brique P0 Security des fondations avant de passer aux capacités P1. Alternativement, une consolidation de Secrets/Undo/Audit vers une base SQLite partagée, maintenant que l'infrastructure de migration existe et a fait ses preuves.
+
+---
+
