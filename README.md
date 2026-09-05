@@ -742,3 +742,49 @@ src/Auren.Memory/
 
 ---
 
+## Mise à jour : 072 (Préférences utilisateur)
+
+Même texte générique dans le manuel que 069/070, mais cette fois construit
+délibérément **sans nouveau store** — une préférence, c'est exactement la
+forme que la capacité 070 (correction de mémoire) a déjà résolue : une
+valeur courante, un historique complet de ses changements, jamais écrasée
+silencieusement.
+
+```
+src/Auren.Memory/UserPreferenceStore.cs   ~70 lignes, entièrement composé sur EpisodicMemoryStore
+```
+
+**Zéro table, zéro chiffrement, zéro pattern de policy nouveaux.** Chaque
+paire (utilisateur, clé) reçoit son propre petit scope
+(`preferences:{userId}:{clé}`) — `EpisodicMemoryStore.Query()` retourne
+déjà uniquement la mémoire courante (non-remplacée) d'un scope, donc "la
+valeur actuelle de cette préférence" tombe gratuitement du mécanisme
+existant. Changer une préférence appelle `Correct()` (crée une nouvelle
+version, préserve l'ancienne) exactement comme corriger n'importe quel
+autre souvenir épisodique.
+
+**Idempotence testée explicitement** : reconfirmer une valeur inchangée
+ne crée **aucune** nouvelle version — vérifié en comptant directement les
+lignes SQL pour le scope concerné (exactement 1), pas seulement en
+inspectant le résultat retourné.
+
+**Confiance distincte selon la provenance** : préférence explicitement
+déclarée par l'utilisateur → confiance 1.0, préférence inférée du
+comportement → confiance plus basse (0.6) — les deux portent une
+provenance distincte (`user:explicit` vs `inferred`), testé.
+
+**Zéro bug cette fois** — les 4 nouveaux tests sont passés du premier
+coup. La composition sur une fondation déjà éprouvée (070) plutôt qu'une
+nouvelle implémentation parallèle a payé : moins de code neuf, moins de
+surface pour de nouveaux bugs.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`** : `response_style` passe de `verbose` à `concise`, la reconfirmation de `concise` ne crée pas de nouvelle version (`reconfirm.MemoryId matches current=True`), l'historique complet garde bien les 2 versions.
+
+**85 tests automatisés au total, tous verts** (5 Core.Tests, 8 Secrets.Tests, 59 Contracts.Tests, 13 Memory.Tests).
+
+### Prochaine étape logique
+**073 (Mémoire projets / personnes / décisions / objectifs)** est la suite naturelle du cluster Memory — probablement un autre cas d'usage composé sur `EpisodicMemoryStore`, comme les préférences. Ou sortir du cluster Memory vers **063-066 (Model Router)** pour commencer à connecter un vrai fournisseur LLM.
+
+
+---
+
