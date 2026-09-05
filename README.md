@@ -359,3 +359,28 @@ Tools|vault:llm/*|["read"]|1|Permanent|0
 
 ---
 
+## Mise à jour : 014 (Kill Switch général)
+
+Dernière brique P0 Security des fondations. Câblée au point d'étranglement unique qui existe déjà — pas de nouveau chemin de contournement possible.
+
+```
+src/Auren.Contracts/
+  KillSwitch.cs        État persisté, Engage/Resume/GetStatus, événements pour câblage futur
+  CoreMigrations.cs     Liste combinée des migrations (voir bug ci-dessous)
+```
+
+**Comment ça marche :**
+- `PolicyEngine.Evaluate` vérifie `killSwitch.IsEngaged` **avant même de consulter la table des grants**. Aucun grant, même permanent et large, ne peut passer outre — testé en engageant le switch alors qu'un grant parfaitement valide existe : refusé quand même, avec la raison `kill_switch_engaged`.
+- **Fail-safe, pas fail-open** : engager le switch puis simuler un crash/redémarrage (nouvelles instances rechargées depuis le même fichier SQLite) — le switch reste engagé. Un kill switch qui se désengage silencieusement après un crash serait le pire bug possible pour cette capacité ; testé explicitement.
+- Le watchdog de `ProcessSupervisor` respecte aussi le switch : il ne relance plus un enfant "malsain" tant qu'il est engagé — sinon le watchdog aurait pu neutraliser le kill switch en quelques secondes de backoff automatique.
+- `Engage`/`Resume` exposés comme événements .NET pour un câblage futur (arrêt forcé de travail long en cours) — pas encore branché à l'arrêt des processus enfants, car les commandes de démo actuelles (`ping`/`crash`) sont instantanées : rien à interrompre de force pour l'instant. Documenté explicitement dans le code plutôt que simulé.
+
+**Vrai bug trouvé et corrigé en cours de route** : `KillSwitch` (migration v2) et `PolicyEngine` (migration v1) partagent le même fichier SQLite, et chacun ne faisait tourner que **sa propre** migration indépendamment. Comme `KillSwitch` était construit en premier dans mon câblage, sa migration v2 s'appliquait sur une base fraîche (version 0 → 2, en sautant la v1), et quand `PolicyEngine` se construisait ensuite, sa migration v1 était ignorée (1 n'étant pas > 2) — **la table `grants` n'était jamais créée**. Ce n'était pas juste un oubli : c'est exactement le problème de coordination multi-composants que j'avais anticipé dans le README précédent sans le protéger correctement. Corrigé en extrayant chaque migration en champ statique (`PolicyEngine.GrantsTableMigration`, `KillSwitch.KillSwitchTableMigration`) et en les appliquant **ensemble, une seule fois**, via `CoreMigrations.ApplyAll()` — plus aucune dépendance à l'ordre de construction.
+
+**29 tests automatisés au total, tous verts** (4 Core/001, 4 Secrets/006-007, 4 Policy/008-009-010, 4 Audit/011-012, 4 Undo/013, 5 SQLite/016, 4 KillSwitch/014).
+
+### Prochaine étape logique
+Toutes les capacités P0 Security des "Fondations AUREN" listées dans l'index (001, 006-014, 016) sont maintenant couvertes. La suite naturelle sort de ce socle sécurité : soit avancer dans le reste du P0 (les capacités non-Security comme le reste de "Cœur V1"), soit consolider Secrets/Undo/Audit vers la base SQLite partagée maintenant que l'infrastructure de migration a fait ses preuves deux fois (Policy Engine, puis Kill Switch) — y compris la découverte et correction du bug de coordination, qui rendra cette consolidation plus sûre.
+
+---
+
