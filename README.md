@@ -417,3 +417,35 @@ Toutes les capacités P0 Security des "Fondations AUREN" (001, 006-016) sont mai
 
 ---
 
+## Mise à jour : 017 + 018 (Migrations DB avec rollback + Détection de corruption)
+
+Extension directe de la couche SQLite (016) plutôt qu'un nouveau
+sous-système — les deux touchent le même composant central,
+`SqliteMigrator`/`SqliteDatabase`.
+
+```
+src/Auren.Contracts/Sqlite/DatabaseHealth.cs   Détection de corruption + mise en quarantaine (018)
+```
+
+**017 — Rollback de migration :**
+- `Migration` gagne une action `Down` optionnelle. `SqliteMigrator.RollbackTo(migrations, targetVersion)` révoque les migrations en ordre décroissant, chacune dans sa propre transaction — même garantie de crash-safety que `Migrate()` : un crash en plein rollback laisse `user_version` à la dernière étape réellement validée, un nouveau rollback reprend proprement.
+- **Refuse tout net si une migration à annuler n'a pas de `Down`** — plutôt qu'un rollback partiel silencieux qui laisserait le schéma dans un état que personne n'a déclaré intentionnel. Testé explicitement : la tentative est bloquée avant de toucher quoi que ce soit.
+- Les trois migrations existantes (grants, kill_switch, emergency_freeze) ont maintenant de vraies actions `Down` — le rollback sert à quelque chose de concret, pas juste testé sur des tables jouets.
+
+**018 — Détection de corruption et réparation :**
+- `SqliteDatabase.CheckIntegrity()` utilise `PRAGMA integrity_check` natif de SQLite.
+- `DatabaseHealth.OpenWithCorruptionRecovery()` : si la base est corrompue, elle est **mise en quarantaine** (renommée avec horodatage, jamais supprimée — c'est une preuve) et une base fraîche et migrée la remplace à l'emplacement original. Pas de tentative de réparation en place, qui serait malhonnête sans un vrai système de sauvegarde (019/020, pas encore construit) pour restaurer les données perdues.
+- Câblé dans `Core/Program.cs` : `policy.db` s'ouvre maintenant via ce mécanisme au démarrage.
+
+**Deux vrais bugs trouvés en écrivant les tests, pas des détails cosmétiques :**
+1. **Corruption simulée qui ratait sa cible** : en mode WAL, les données récentes vivent dans le fichier `-wal`, pas le fichier principal. Ma première tentative de corruption "au milieu du fichier" ne touchait parfois que de l'espace inutilisé — `integrity_check` ne trouvait rien d'anormal. Corrigé en forçant un `PRAGMA wal_checkpoint(FULL)` avant de corrompre, pour que les données réelles soient là où on les frappe.
+2. **Corruption sévère qui empêche même l'ouverture** : mon code supposait que la connexion s'ouvrirait toujours et que seul `integrity_check` échouerait. En réalité, une corruption suffisamment grave fait échouer la connexion dès `PRAGMA journal_mode=WAL` — avant même d'atteindre la vérification d'intégrité. `OpenWithCorruptionRecovery` traite maintenant les deux cas : échec à l'ouverture ET intégrité invalide après ouverture réussie sont tous deux traités comme corruption détectée.
+
+**42 tests automatisés au total, tous verts** (4 Core/001, 4 Secrets/006-007, 4 Policy/008-009-010, 4 Audit/011-012, 4 Undo/013, 5 SQLite/016, 4 KillSwitch/014, 5 EmergencyFreeze/015, 4 Rollback/017, 4 Corruption/018).
+
+### Prochaine étape logique
+**019/020 (Backups chiffrés et snapshots + RTO/RPO)** — suite naturelle : maintenant que la corruption est détectée et mise en quarantaine, la vraie "réparation" (restaurer les données plutôt que repartir à zéro) devient possible. Alternativement, **026 (Retry, timeouts et circuit breakers)** s'applique directement au chemin de dispatch IPC existant (`SendCommandAsync` a déjà un timeout mais aucune logique de retry ni de circuit breaker pour des échecs répétés).
+
+
+---
+
