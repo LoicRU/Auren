@@ -1151,3 +1151,29 @@ Un autre domaine du P1, ou une pause pour faire le point sur l'ensemble du proje
 
 ---
 
+## Mise à jour : 082 (Life Search dans mémoire / fichiers / conversations)
+
+Composition plutôt que nouveau sous-système — comme 072/073/077/078
+avant elle. Relie trois chemins de recherche déjà construits et testés
+indépendamment (`FileSearchService`/098, `ShortTermMemoryStore`/069,
+`EpisodicMemoryStore`/070 — cette dernière servant aussi de
+"conversations", exactement l'usage qu'elle a eu depuis le début du
+projet) plutôt que de construire un quatrième index parallèle.
+
+```
+src/Auren.Core/UnifiedSearchService.cs
+```
+
+**État dégradé explicite, pas silencieux.** Chaque source est interrogée dans son propre bloc `try/catch` — une source qui échoue vraiment (exception) est nommée dans `UnavailableSources`, distinctement d'une source interrogée avec succès qui n'a simplement rien trouvé. Un appelant peut distinguer "rien trouvé" de "n'a même pas pu demander" — ce ne sont pas le même résultat et ne devraient pas se ressembler.
+
+**Testé avec une vraie panne, pas simulée** : fermeture réelle de la connexion SQLite mémoire *avant* l'appel de recherche — les appels SQL suivants échouent pour de vrai (poignée native fermée), exactement la "coupure" que le cas limite du manuel décrit. Vérifié que les deux sources mémoire (qui partagent cette connexion) sont marquées indisponibles, tandis que la source fichiers, totalement indépendante, continue de fonctionner et retourne ses résultats normalement.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : contenu correspondant semé dans les trois sources, une recherche unifiée retourne des résultats des trois, correctement étiquetés et classés ensemble. Petite trouvaille en cours de route : le nombre de résultats fichiers dépassait mon attente initiale — un vrai fichier d'exemple généré par `git init` plus tôt dans la démo contenait accidentellement le mot recherché, confirmant que la recherche trouve vraiment tout ce qui correspond, pas seulement ce que j'avais semé exprès.
+
+**144 tests automatisés au total, tous verts** (11 Core.Tests, 8 Secrets.Tests, 66 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests).
+
+### Prochaine étape logique
+Un autre domaine du P1, ou une pause pour faire le point sur l'ensemble du projet.
+
+---
+
