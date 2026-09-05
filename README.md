@@ -1075,3 +1075,43 @@ Un autre domaine du P1 (dev tools 111-118 est probablement le plus honnêtement 
 
 ---
 
+## Nouveau domaine : 111 + 112 + 113 + 117 (Dev Tools + Secret Detector)
+
+Sortie vers le domaine Dev Tools — vraies commandes `git`, vrai build/test,
+testables sans matériel ni fournisseur externe. Nouveau projet
+`Auren.DevTools`, plus `SecretDetector` (117) dans `Auren.Contracts`
+puisqu'il est réutilisable bien au-delà des dev tools.
+
+```
+src/Auren.Contracts/Security/SecretDetector.cs   117 — détection par motifs, réutilisable partout
+src/Auren.DevTools/
+  RepoInspector.cs      111 — détection de stack/repo par vrais marqueurs de fichiers
+  GitInspector.cs         112 — git en lecture seule uniquement (allowlist stricte)
+  DevCommandRunner.cs      113 — exécution contrôlée avec allowlist + timeout réel
+  ProcessRunner.cs          Exécution de processus partagée, timeout réel avec kill
+```
+
+**117 — jamais de fausse prétention à une détection parfaite.** Des motifs pour des formats connus (préfixes de clés cloud, en-têtes de clé privée PEM, tokens de la forme bearer, assignations `password =`) — pas une revendication de détection sémantique. Ne retourne jamais le texte trouvé, seulement l'étiquette et la position : un scanner dont la sortie pourrait elle-même faire fuiter le secret trouvé irait à l'encontre de son propre but.
+
+**Vrai bug trouvé en testant** : `STRIPE_API_KEY = "..."` ne déclenchait pas la détection. La cause : mon regex utilisait `\b(api[_-]?key|...)`, et `\b` (limite de mot) ne se déclenche pas entre `STRIPE_` et `API_KEY` — le tiret bas fait partie des caractères de mot en regex. Un nom de variable préfixé, le cas le plus courant en pratique, passait complètement à travers. Corrigé en retirant la limite de mot trop stricte.
+
+**112 — lecture seule, délibérément.** Seuls `status`/`diff`/`log`/`branch` sont dans l'allowlist ; rien qui modifie l'état du dépôt (`commit`, `push`, `reset`) n'est atteignable — le manuel est explicite : push/déploiement a besoin de sa propre politique et vérification de cible, absentes ici. La sortie de chaque commande est scannée par le détecteur de secrets avant d'être retournée ou loguée — un `git diff` est exactement le genre de contenu qui peut accidentellement contenir un identifiant presque commité.
+
+**113 — allowlist stricte, jamais d'exécution arbitraire.** Seules des paires (commande, sous-commande) explicitement whitelistées sont atteignables (`dotnet build/test/format`, `npm install/ci/run/test/build`, `git status/diff/log/branch`) — un grant de policy maximal (`command:*`) ne change rien si la commande n'est pas dans l'allowlist en dur. Timeout réel avec kill du processus, testé avec un vrai processus `git status` et un timeout de 1 milliseconde forçant un vrai déclenchement.
+
+**Bug de démo trouvé (pas de la capacité) en vérifiant en conditions réelles** : ma démo tentait un `git init` via `DevCommandRunner` — mais "init" n'est délibérément pas dans l'allowlist (112 est en lecture seule). L'allowlist a fait exactement ce qu'elle devait faire ; c'est ma démo qui présumait à tort qu'elle serait autorisée. Corrigé en initialisant le dépôt directement, comme dans les tests, et en n'utilisant les dev tools que pour ce qu'ils sont censés faire.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : un vrai dépôt `.NET`/git détecté correctement, un vrai `git status` réussi, une tentative de `git commit` refusée avant même d'atteindre git.
+
+**Un troisième bug trouvé — cette fois par l'outil d'acceptance lui-même, pas par moi.** Après avoir cru le domaine terminé, un lancement de `Auren.AcceptanceRunner` (capacité 030) a révélé `Auren.DevTools.Tests: 7/8` — un échec que je n'avais pas vu lors de mes propres exécutions isolées. Cause : le test de timeout utilisait un timeout de 1 milliseconde contre le démarrage d'un vrai processus `git status` — une course intrinsèquement instable contre le scheduling du système, qui passait la plupart du temps mais pas toujours. Corrigé en testant le mécanisme de timeout (`ProcessRunner`, rendu accessible aux tests via `InternalsVisibleTo`) isolément avec `sleep 2` contre un timeout de 100ms — une marge de deux ordres de grandeur, déterministe quelle que soit la charge système. Vérifié stable sur 5 exécutions consécutives après correction.
+
+**C'est exactement pour ça que la capacité 030 existe** : un test qui passe la plupart du temps mais pas toujours est pire qu'un test qui échoue systématiquement, parce qu'il donne une fausse confiance. Ma propre vérification manuelle avant packaging aurait pu manquer ce cas — l'outil dédié, lancé depuis un build propre, ne l'a pas manqué.
+
+**137 tests automatisés au total, tous verts, confirmés par l'outil d'acceptance lui-même** (9 Core.Tests, 8 Secrets.Tests, 66 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 8 DevTools.Tests).
+
+### Prochaine étape logique
+**114 (diagnostic logs et erreurs de build)**, **115 (patches sécurisés avec preview diff)** et **116/118** compléteraient le domaine Dev Tools. Ou une pause pour faire le point sur l'ensemble du projet, étant donné le volume cumulé depuis la dernière revue complète.
+
+
+---
+
