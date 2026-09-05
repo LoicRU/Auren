@@ -384,3 +384,36 @@ Toutes les capacités P0 Security des "Fondations AUREN" listées dans l'index (
 
 ---
 
+## Mise à jour : 015 (Emergency Freeze réseau / agents / remote)
+
+Directement adjacente au Kill Switch (014), mais avec une différence
+fondamentale qui justifie que ce soit une capacité séparée : le kill
+switch est **total** (tout s'arrête), Emergency Freeze est **scopé** (on
+gèle spécifiquement le réseau, les agents, ou le remote — sans arrêter le
+reste). Concrètement : "coupe l'accès distant maintenant" sans
+interrompre une tâche locale qui n'a rien à voir avec ça.
+
+```
+src/Auren.Contracts/EmergencyFreeze.cs   Gel par catégorie (Network/Remote/Agents), persisté en SQLite
+```
+
+**Comment ça marche :**
+- Trois catégories fermées (`FreezeCategory`), correspondant exactement aux trois domaines nommés dans le titre de la capacité — pas un système de tags générique, juste ce que le manuel demande explicitement.
+- `PolicyRequest` gagne un champ optionnel `Category` : les ressources qui ne l'utilisent pas (`process:*`, `vault:*` — la quasi-totalité du système actuel) ne sont jamais affectées par un gel. Seules les futures capacités qui s'étiquettent explicitement (`remote:*`, `network:*`, `agent:*`) y sont soumises.
+- Vérifié dans `PolicyEngine.Evaluate` juste après le kill switch, avant toute consultation des grants — même position de garde, portée différente.
+- **Testé pour de vrai que le gel ne "déborde" pas** : geler `Remote` laisse `Network` et `Agents` complètement fonctionnels — vérifié explicitement, pas supposé.
+- **Fail-safe comme le kill switch** : geler puis simuler un redémarrage (nouvelles instances rechargées du même fichier SQLite) → toujours gelé.
+- **Cas limite explicitement demandé par le manuel** : "Révoquer l'appareil pendant une session et vérifier que les anciennes commandes sont refusées." Ce codebase n'a pas encore de vrai appairage d'appareil — modélisé honnêtement avec ce qui existe réellement : un grant de type Session (capacité 010) révoqué en cours de route. La commande suivante est refusée immédiatement.
+
+**Honnêteté sur la portée** : il n'y a aujourd'hui aucun canal réseau/remote/agent réel dans ce codebase — rien ne produit encore de `PolicyRequest` avec une catégorie. Le mécanisme est réel et testé ; la démo dans `Core/Program.cs` utilise un grant `remote:screen_share` fictif pour le prouver. Le jour où une vraie capacité de contrôle à distance existera, elle n'aura qu'à étiqueter ses requêtes — aucun changement nécessaire ici.
+
+**Vérifié en conditions réelles** : `remote:screen_share` refusé pendant le gel (`category_frozen:Remote`), pendant que `ping` local sur `Tools` continue à fonctionner normalement dans le même run.
+
+**34 tests automatisés au total, tous verts** (4 Core/001, 4 Secrets/006-007, 4 Policy/008-009-010, 4 Audit/011-012, 4 Undo/013, 5 SQLite/016, 4 KillSwitch/014, 5 EmergencyFreeze/015).
+
+### Prochaine étape logique
+Toutes les capacités P0 Security des "Fondations AUREN" (001, 006-016) sont maintenant couvertes. Il reste dans l'index P0 : 002/003/004/005 (déjà largement satisfaites par la structure existante — conventions de fichiers, contrats typés, Event Bus), et surtout 017-030 : migrations avec rollback, détection de corruption, backups chiffrés, RTO/RPO, Scheduler/Resource Governor, backpressure, retry/circuit breakers, diagnostic bundle, tests d'acceptation automatisés. C'est un bloc cohérent "résilience opérationnelle" qui pourrait être la prochaine étape naturelle une fois la couche sécurité jugée suffisamment solide.
+
+
+---
+
