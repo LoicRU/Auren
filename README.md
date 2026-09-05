@@ -904,3 +904,42 @@ Retour au cluster Memory (074-078, raffinements) ou vers un tout autre domaine d
 
 ---
 
+## Mise à jour : 074 (trou de confirmation comblé) + 076 (Pin / expire / quarantine / delete)
+
+**Passe qualité d'abord** : avant d'ajouter quoi que ce soit, relecture
+complète ligne par ligne du journal de démarrage de Core (241 lignes,
+pas un `grep` sur ce qui était attendu) plus une recherche ciblée dans
+tout le code source du patron exact qui avait causé le bug précédent
+(un résultat asynchrone jamais vérifié avant une action dépendante).
+Résultat : zéro nouveau bug trouvé. Un résultat positif qui vaut la peine
+d'être documenté, pas seulement un silence.
+
+**Le vrai trou trouvé en marge de cette vérification** : `LastConfirmedUtc`
+existe comme champ sur `MemoryItem` et `EpisodicMemoryItem` depuis le
+début (069/070), mais **rien nulle part ne l'écrivait jamais**. Un champ
+déclaré mais jamais rempli — exactement le genre d'écart entre
+"documenté" et "réel" que cette session a appris à traquer.
+
+```
+src/Auren.Memory/MemoryLifecycle.cs
+```
+
+**Une seule table partagée** (`memory_flags`) plutôt qu'une par store — pin/quarantine/confirm sont la même opération que la cible soit une mémoire court-terme ou épisodique, et une table unique clé par `memory_id` fonctionne pour les deux sans qu'aucun store ne dépende du schéma de l'autre.
+
+**Comment ça marche :**
+- **`Confirm()`** comble le trou : enregistre que l'appelant a re-confirmé qu'une mémoire est toujours exacte, sans toucher au contenu ni créer de nouvelle version — distinct de `Correct()`.
+- **`Pin()`** protège une mémoire de sa propre expiration — `PurgeExpired()` épargne désormais toute mémoire épinglée, même si son TTL est dépassé. Testé : une mémoire épinglée et une non-épinglée écrites avec le même TTL quasi-nul, seule la non-épinglée disparaît après purge.
+- **`Quarantine()`** exclut une mémoire des requêtes normales **sans la supprimer** — pour une mémoire qui semble contradictoire ou suspecte, un choix binaire immédiat garder/supprimer serait prématuré. `MemoryQuery.IncludeQuarantined` permet de la voir explicitement quand même. Testé dans les deux sens, y compris la levée de quarantaine qui restaure l'accès normal.
+
+**Vrai bug trouvé en vérifiant la démo réelle** : `Quarantine` et `Unquarantine` partagent délibérément le même verbe de policy (`"quarantine"`) — voulu, pour qu'un seul grant couvre les deux sens (annuler sa propre action ne devrait pas demander un droit séparé). Mais ce même verbe servait aussi au **message de log**, qui affichait donc "quarantine applied" même pour un appel `Unquarantine` — trompeur, pas juste imprécis. Trouvé en lisant le journal complet en contexte, pas juste la ligne de résumé de la démo. Corrigé en séparant l'action de policy (autorisation) de la description (ce qui s'est réellement passé, loggé et audité) — même correction appliquée à Pin/Unpin.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, après correction : trois messages désormais distincts et clairs — `confirmed by SessionAgent`, `quarantined (raison) by SessionAgent`, `unquarantined by SessionAgent` — plus une seule ligne `error` dans tout le journal (celle, attendue, du kill switch).
+
+**100 tests automatisés au total, tous verts** (7 Core.Tests, 8 Secrets.Tests, 64 Contracts.Tests, 21 Memory.Tests).
+
+### Prochaine étape logique
+**077 (Memory conflict resolver)** et **078 (Memory consolidation et compression)** restent les deux dernières briques du cluster Memory — 077 demanderait de détecter que deux mémoires écrites indépendamment (pas via `Correct`) se contredisent, ce qui sans NLP/embeddings réels ne peut être qu'honnêtement scopé (déclaration explicite d'un appelant plutôt que détection automatique de sens). Sortir du cluster Memory reste l'alternative.
+
+
+---
+
