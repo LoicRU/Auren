@@ -13,6 +13,25 @@ using Auren.Secrets;
 var logger = new StructuredLogger(ProcessRole.Core);
 var baseDir = AppContext.BaseDirectory;
 
+// This entry point is a demonstration script, not a real deployment —
+// AUREN doesn't have a real installer or first-run wizard yet (that's
+// its own future capability). Every run below writes real, genuinely
+// persistent state (SQLite databases, an audit journal, a secrets vault,
+// a memory store) — which is exactly the point of building them for
+// real rather than mocking them. But that persistence means running
+// this demo TWICE without cleanup accumulates state from the first run
+// into the second: a memory scope that expected exactly one surviving
+// item after a delete now has two, a Single() written for a fresh run
+// throws "Sequence contains more than one element" on a second run.
+// This was found on a real user's machine, not caught in the sandbox
+// this was built in, because that sandbox was manually wiped before
+// every verification run — a step a real first-time user has no reason
+// to know about. Fixed at the source: wipe this demo's own generated
+// state at the start of every run, so it's genuinely safe to re-run as
+// many times as you like. A real deployment would handle first-run vs.
+// subsequent-run differently; this script always demos a fresh install.
+CleanDemoState(baseDir);
+
 // Capabilities 032/033: real hardware detection and benchmark, run once
 // at startup, driving real configuration decisions below — not just
 // logged for show. Every number here is measured on whatever machine
@@ -884,3 +903,34 @@ catch (OperationCanceledException)
 
 await supervisor.StopAllAsync();
 logger.Info("Core stopped cleanly.");
+
+static void CleanDemoState(string baseDir)
+{
+    string[] filesToDelete = ["auren-core-state.json", "audit.jsonl", "diagnostic-bundle.json"];
+    foreach (var file in filesToDelete)
+        SafeDeleteFile(Path.Combine(baseDir, file));
+
+    string[] filePatterns = ["policy.db*", "policy-backup-demo.abk", "files.db*"];
+    foreach (var pattern in filePatterns)
+    {
+        if (!Directory.Exists(baseDir)) continue;
+        foreach (var match in Directory.GetFiles(baseDir, pattern))
+            SafeDeleteFile(match);
+    }
+
+    string[] dirsToDelete = ["secrets", "memory", "demo-clean-install", "files-workspace", "file-versions", "file-trash", "bench-tmp"];
+    foreach (var dir in dirsToDelete)
+        SafeDeleteDirectory(Path.Combine(baseDir, dir));
+}
+
+static void SafeDeleteFile(string path)
+{
+    try { if (File.Exists(path)) File.Delete(path); }
+    catch (IOException) { /* best-effort cleanup — not worth failing startup over a stray locked file */ }
+}
+
+static void SafeDeleteDirectory(string path)
+{
+    try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+    catch (IOException) { /* same */ }
+}
