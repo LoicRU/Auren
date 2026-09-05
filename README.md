@@ -305,3 +305,23 @@ src/Auren.Contracts/
 
 ---
 
+## Mise à jour : 013 (Universal Undo / rollback / compensation)
+
+Implémentée sur le coffre-fort, où elle a un sens concret — pas forcée sur les commandes de démo `ping`/`crash` de Core, qui n'ont aucun état antérieur à restaurer (un faux undo là-bas aurait été du théâtre, pas une vraie capacité).
+
+**Comment ça marche :**
+- Avant chaque écrasement (`Set`) ou suppression (`Delete`) d'un secret, l'enregistrement précédent (déjà chiffré — aucun déchiffrement/rechiffrement supplémentaire nécessaire) est capturé et associé au `correlation_id` de l'action. C'est la donnée de compensation : elle ne fait jamais sortir une valeur en clair de la frontière de chiffrement du coffre.
+- `Undo(caller, originalCorrelationId, undoCorrelationId)` retrouve cet enregistrement et restaure l'état exact d'avant — ou supprime le secret si celui-ci n'existait pas avant l'action d'origine.
+- **L'undo est lui-même une action soumise au Policy Engine** (risque High, action `"undo"` distincte de `"write"`) : pouvoir écrire un secret ne donne pas automatiquement le droit de l'annuler. Testé : un rôle avec droit d'écriture mais pas d'undo est refusé, et l'état reste inchangé.
+- **Anti-rejeu persistant** : chaque enregistrement d'undo ne peut être consommé qu'une fois, et cette consommation est immédiatement écrite sur disque — testé en simulant un redémarrage complet (nouvelles instances rechargées depuis le disque) et en retentant le même undo, qui échoue avec `already_consumed`.
+- **Fenêtre d'expiration** configurable (1h par défaut) : passé ce délai, l'undo est refusé avec `expired`, distinctement d'un undo déjà consommé.
+
+**Branché dans Core** : la démo au démarrage écrase un secret, montre la nouvelle valeur, applique l'undo, et confirme que l'ancienne valeur est revenue — visible dans les logs (`Undo demo -> afterOverwrite='overwritten-value' undo.Success=True afterUndo='placeholder-not-a-real-key'`).
+
+**20 tests automatisés au total, tous verts** (4 Core/001, 4 Secrets/006-007, 4 Policy/008-009-010, 4 Audit/011-012, 4 Undo/013).
+
+### Prochaine étape logique
+**016 (base de données locale et schéma versionné)** — maintenant clairement la priorité technique. Le système accumule des fichiers JSON/JSONL séparés (grants, secrets, undo, audit) qui fonctionnent bien pour un skeleton mais ne tiendront pas à l'échelle ni ne permettront de requêtes transversales (ex: "tous les undos disponibles pour ce secret", "historique complet d'un correlation_id"). C'est un vrai changement d'architecture — probablement SQLite en local — qui mérite d'être traité comme un effort dédié plutôt qu'ajouté au fil de l'eau.
+
+---
+
