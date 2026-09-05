@@ -254,6 +254,10 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("model router nominal: routing priority (quality/cost/latency) selects the right provider among eligible ones", passed, detail));
 }
 {
+    var (passed, detail) = await TestModelRouterTiedCostBreaksByQuality();
+    results.Add(("model router tie-break: two zero-cost providers under Cost priority resolve to the higher-quality one, not registration order", passed, detail));
+}
+{
     var (passed, detail) = await TestModelRouterFailoverToLocalWhenCloudFails();
     results.Add(("model router failover: a real cloud failure falls over to the local provider, not a mocked success path", passed, detail));
 }
@@ -2223,6 +2227,43 @@ async Task<(bool, string)> TestModelRouterNominalRoutesByPriority()
 
     var ok = costResult.Success && costResult.ProviderUsed == "local-stub";
     return (ok, ok ? "" : $"costResult.Success={costResult.Success} costResult.ProviderUsed={costResult.ProviderUsed} costResult.Error={costResult.Error}");
+}
+
+/// <summary>
+/// Found on a real user's machine, not in this sandbox: with a real
+/// Ollama provider added alongside the always-available local stub, both
+/// tied at zero cost, Cost-priority routing picked the stub every time —
+/// not because it was better, but because it happened to be registered
+/// first. A tie on the primary criterion was silently falling back to
+/// registration order instead of a real secondary decision. This test
+/// registers the low-quality provider FIRST (matching the exact
+/// production order that exposed the bug) and asserts the HIGHER-quality
+/// one still wins despite going second — proving the fix is a genuine
+/// tie-break rule, not a coincidence of test setup order.
+/// </summary>
+async Task<(bool, string)> TestModelRouterTiedCostBreaksByQuality()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var dir = NewTempDir();
+    var (db, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, dir);
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:low-quality-free", ["complete"], RiskLevel.Low, "test");
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:high-quality-free", ["complete"], RiskLevel.Low, "test");
+
+    var router = new ModelRouter(policy, freeze, auditLog, logger);
+    // Registered in this exact order — low quality first — to prove the
+    // fix doesn't depend on registration order at all.
+    router.RegisterProvider(
+        new ModelProviderProfile { Name = "low-quality-free", Location = ProviderLocation.Local, QualityScore = 0.4, CostPerCall = 0.0, TypicalLatency = TimeSpan.FromMilliseconds(20), HandlesConfidentialData = true },
+        new LocalStubProvider());
+    router.RegisterProvider(
+        new ModelProviderProfile { Name = "high-quality-free", Location = ProviderLocation.Local, QualityScore = 0.6, CostPerCall = 0.0, TypicalLatency = TimeSpan.FromSeconds(2), HandlesConfidentialData = true },
+        new LocalStubProvider());
+
+    var result = await router.RouteAsync(ProcessRole.SessionAgent,
+        new ModelRequest { Prompt = "hello", Priority = RoutingPriority.Cost }, CancellationToken.None);
+
+    var ok = result.Success && result.ProviderUsed == "high-quality-free";
+    return (ok, ok ? "" : $"result.Success={result.Success} result.ProviderUsed={result.ProviderUsed} (expected high-quality-free despite being registered second)");
 }
 
 async Task<(bool, string)> TestModelRouterFailoverToLocalWhenCloudFails()

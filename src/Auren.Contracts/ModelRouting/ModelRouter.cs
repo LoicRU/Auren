@@ -118,9 +118,17 @@ public sealed class ModelRouter
     private static IEnumerable<(ModelProviderProfile Profile, IModelProvider Provider)> Rank(
         List<(ModelProviderProfile Profile, IModelProvider Provider)> eligible, RoutingPriority priority) => priority switch
     {
-        RoutingPriority.Quality => eligible.OrderByDescending(p => p.Profile.QualityScore),
-        RoutingPriority.Cost => eligible.OrderBy(p => p.Profile.CostPerCall),
-        RoutingPriority.Latency => eligible.OrderBy(p => p.Profile.TypicalLatency),
+        // Ties on the primary criterion are broken by whichever secondary
+        // criterion makes sense for that priority — found the hard way in
+        // a real run: Cost priority alone left a free local stub and a
+        // free real local model tied at zero cost, and the stub won only
+        // because it happened to be registered first. A tie is not a
+        // reason to fall back to registration order; quality is the
+        // obvious tie-breaker when cost is equal, and cost is the obvious
+        // tie-breaker when quality is equal.
+        RoutingPriority.Quality => eligible.OrderByDescending(p => p.Profile.QualityScore).ThenBy(p => p.Profile.CostPerCall),
+        RoutingPriority.Cost => eligible.OrderBy(p => p.Profile.CostPerCall).ThenByDescending(p => p.Profile.QualityScore),
+        RoutingPriority.Latency => eligible.OrderBy(p => p.Profile.TypicalLatency).ThenByDescending(p => p.Profile.QualityScore),
         // Balanced: quality per unit cost, treating free/local providers
         // as maximally cost-efficient rather than dividing by zero.
         _ => eligible.OrderByDescending(p => p.Profile.QualityScore / Math.Max(0.01, p.Profile.CostPerCall))
