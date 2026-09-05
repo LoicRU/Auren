@@ -1177,3 +1177,24 @@ Un autre domaine du P1, ou une pause pour faire le point sur l'ensemble du proje
 
 ---
 
+## Mise à jour : 032 (Détection et benchmark matériel) + 033 (Matrice de compatibilité)
+
+Sur demande explicite : "fait tout ce que tu peux faire sans moi." Deux
+capacités genuinement buildables sans matériel spécial ni clé API — de
+vraies mesures sur la machine réelle qui exécute AUREN.
+
+```
+src/Auren.Contracts/Diagnostics/HardwareInspector.cs      032 — mesures réelles CPU/RAM/disque
+src/Auren.Contracts/Diagnostics/CompatibilityMatrix.cs      033 — décisions de repli dérivées des mesures
+```
+
+**032 — tout est mesuré, rien n'est deviné.** Nombre de cœurs, mémoire disponible, espace disque via les API .NET standard (cross-plateforme délibérément — `Environment`/`RuntimeInformation`/`DriveInfo`/`GC`, pas de lecture `/proc` spécifique à Linux, puisqu'AUREN cible Windows en priorité). Le benchmark CPU chaîne 200 000 vrais hachages SHA-256 (chaque tour hache la sortie du précédent, impossible à optimiser), le benchmark disque écrit et flush réellement 20 Mo sur disque. Testé en vérifiant que les durées sont non-nulles et plausibles, jamais des valeurs placeholder.
+
+**033 — les décisions pilotent vraiment la configuration, pas juste un rapport.** `Core/Program.cs` n'affiche pas seulement les recommandations : `WorkScheduler` et `DiskQuotaManager` sont construits avec les vraies valeurs calculées, remplaçant les constantes codées en dur précédentes.
+
+**Résultat réel et intéressant obtenu en vérifiant la démo** : ce bac à sable n'a **qu'un seul cœur CPU**. La matrice l'a correctement détecté, marqué "Unavailable" pour la concurrence du scheduler, et recommandé `maxConcurrency=1` (jamais 0, plancher toujours respecté). Le scheduler continue de fonctionner parfaitement, juste sérialisé plutôt que parallélisé.
+
+**149 tests automatisés au total, tous verts** (11 Core.Tests, 8 Secrets.Tests, 70 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests).
+
+---
+
