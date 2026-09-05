@@ -563,3 +563,38 @@ Le bloc "résilience opérationnelle" du P0 (021-028) est maintenant presque com
 
 ---
 
+## Mise à jour : 029 (Diagnostic bundle reproductible)
+
+Agrège l'état de tous les sous-systèmes construits — Policy Engine, Kill
+Switch, Emergency Freeze, intégrité du journal d'audit, intégrité et
+version de schéma de la base SQLite — en un seul artefact JSON exportable,
+exactement ce qu'un opérateur joindrait à un rapport de bug plutôt que
+d'interroger cinq magasins de données à la main.
+
+```
+src/Auren.Contracts/DiagnosticBundleGenerator.cs
+```
+
+**"Reproductible" pris au sérieux** : générer un bundle deux fois à partir
+d'un état inchangé doit produire un contenu identique, champ par champ, à
+l'exception de l'horodatage et du `correlation_id`. Aucun bruit caché, pas
+d'échantillonnage, rien qui ferait diverger deux bundles du même système.
+Testé explicitement avec une comparaison stricte de tous les champs.
+
+**Vrai bug trouvé en écrivant ce test — pas cosmétique, un bug de fond du type `IntegrityCheckResult`** : ce record existait depuis la capacité 018 et était utilisé partout, mais son égalité générée automatiquement comparait le champ `Problems` (une liste) **par référence**, pas par contenu — deux listes vides distinctes n'étaient jamais égales pour C#, même avec le même contenu. Le test de reproductibilité l'a révélé immédiatement : tous les autres champs correspondaient, seul `DbIntegrity` différait alors que `Ok=True` et `Problems=[]` des deux côtés. Corrigé à la source (pas contourné dans le test) en surchargeant `Equals`/`GetHashCode` sur `IntegrityCheckResult` pour une comparaison structurelle réelle — ce qui corrige aussi toute autre comparaison de ce type ailleurs dans le code, présente ou future.
+
+**Comment ça marche :**
+- Chaque sous-système est interrogé indépendamment et de façon défensive — un outil de diagnostic qui plante au moment précis où le système qu'il diagnostique est malade serait le pire moment pour échouer. Testé : le générateur ne lève jamais d'exception, même face à un état dégradé.
+- Redaction défensive des champs texte libre (raisons de kill switch/freeze) au cas où un opérateur y aurait mis quelque chose de sensible — testé avec une chaîne canari ressemblant à une clé API, absente du bundle final.
+- Scope délibérément limité à Policy/KillSwitch/Freeze/Audit/DB — **jamais** le coffre-fort de secrets. Les métadonnées de grant (sujet, pattern de ressource, plafond de risque) sont de la configuration, pas des secrets ; rien ici ne touche la valeur d'un secret.
+
+**Branché dans `Core/Program.cs`, généré en dernier** pour refléter l'état réellement accumulé par toutes les démos précédentes (grants du bootstrap, kill switch engagé puis relâché, freeze engagé puis levé, disjoncteur ouvert) — écrit sur disque comme un vrai artefact exploitable (`diagnostic-bundle.json`).
+
+**63 tests automatisés au total, tous verts** (4 Core.Tests/001, 8 Secrets.Tests/006-007+013, 4 Policy/008-009-010, 4 Audit/011-012, 5 SQLite/016, 4 KillSwitch/014, 5 EmergencyFreeze/015, 4 Rollback/017, 4 Corruption/018, 4 Backup/019-020, 6 Scheduler/022-025, 6 Resilience/026, 5 DiagnosticBundle/029).
+
+### Prochaine étape logique
+**030 (Tests d'acceptation et Definition of Done automatisée)** — la dernière brique du bloc P0 "Fondations AUREN". Formaliserait "tous les tests passent depuis un build propre" comme un vrai critère d'acceptation vérifiable en une seule commande, avec un verdict machine-lisible.
+
+
+---
+
