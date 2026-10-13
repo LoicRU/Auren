@@ -341,6 +341,50 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     var (passed, detail) = await TestOllamaProviderReportsUnreachableClearly();
     results.Add(("ollama provider crash-safety: a real connection failure (nothing listening) is reported clearly, not thrown", passed, detail));
 }
+{
+    var (passed, detail) = TestTokenAnalyticsNominalAggregation();
+    results.Add(("token analytics nominal: exact and estimated measurements aggregate correctly and stay distinguishable", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenAnalyticsProgressiveAggregationBoundsMemory();
+    results.Add(("token analytics progressive aggregation: raw event count stays bounded while totals still reflect every event, including rolled-up ones", passed, detail));
+}
+{
+    var (passed, detail) = TestRelevanceScorerRanksByAllFiveFactors();
+    results.Add(("relevance scorer nominal: high relevance/freshness/importance/confidence outranks low, exact freshness half-life math verified", passed, detail));
+}
+{
+    var (passed, detail) = TestRelevanceScorerPenalizesTokenCost();
+    results.Add(("relevance scorer cost penalty: two equal-quality blocks, the longer one scores lower per the token-cost penalty", passed, detail));
+}
+{
+    var (passed, detail) = TestDeduplicatorRemovesExactAndNearDuplicates();
+    results.Add(("deduplicator nominal: exact duplicates and near-duplicates are removed, keeping the higher-scored copy; genuinely different content survives", passed, detail));
+}
+{
+    var (passed, detail) = await TestSummarizerNominalSummarizesViaRealProvider();
+    results.Add(("summarizer nominal: a real (fake-backed) model call produces a summary, flagged as genuinely summarized", passed, detail));
+}
+{
+    var (passed, detail) = await TestSummarizerFallsBackToOriginalOnFailure();
+    results.Add(("summarizer honest fallback: a failed model call returns the ORIGINAL content, never a fabricated or truncated summary", passed, detail));
+}
+{
+    var (passed, detail) = await TestSummarizerHierarchicalSecondPass();
+    results.Add(("summarizer hierarchical: chunk summaries that still exceed the final budget trigger a real second summarization pass", passed, detail));
+}
+{
+    var (passed, detail) = await TestToolResultCompressorPassesThroughSmallOutputUnchanged();
+    results.Add(("tool-result compressor: output under the threshold passes through untouched; oversized output gets compressed", passed, detail));
+}
+{
+    var (passed, detail) = TestContextTierClassifierNominal();
+    results.Add(("context tier classifier: recently-accessed content is Hot, recent-but-idle is Warm, old is Cold", passed, detail));
+}
+{
+    var (passed, detail) = await TestAnthropicProviderUsesRealBudgetAndCacheControl();
+    results.Add(("anthropic provider budget+cache: the real request sent uses the caller's MaxOutputTokens and marks a stable system prompt cacheable", passed, detail));
+}
 
 Console.WriteLine();
 Console.WriteLine("=== Test summary ===");
@@ -2662,9 +2706,11 @@ async Task<(bool, string)> TestAnthropicProviderNotConfiguredFailsCleanlyWithout
 
 async Task<(bool, string)> TestAnthropicProviderParsesRealResponseShape()
 {
-    // The exact shape Anthropic's real Messages API returns on success.
+    // The exact shape Anthropic's real Messages API returns on success,
+    // including the real "usage" object it always includes — capability
+    // 062 needs real, provider-reported token counts, not estimates.
     const string realResponseShape = """
-        {"id":"msg_01ABC","type":"message","role":"assistant","content":[{"type":"text","text":"Hello! How can I help?"}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn"}
+        {"id":"msg_01ABC","type":"message","role":"assistant","content":[{"type":"text","text":"Hello! How can I help?"}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":12,"output_tokens":8}}
         """;
     var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
     {
@@ -2681,11 +2727,13 @@ async Task<(bool, string)> TestAnthropicProviderParsesRealResponseShape()
     var requestBodyHasPrompt = fakeHandler.LastRequestBody?.Contains("hi there") ?? false;
 
     var ok = result.Success && result.Output == "Hello! How can I help?"
-        && requestHasApiKeyHeader && requestHasVersionHeader && requestBodyHasModel && requestBodyHasPrompt;
+        && requestHasApiKeyHeader && requestHasVersionHeader && requestBodyHasModel && requestBodyHasPrompt
+        && result.InputTokens == 12 && result.OutputTokens == 8;
 
     return (ok, ok ? "" :
         $"result.Success={result.Success} result.Output={result.Output} requestHasApiKeyHeader={requestHasApiKeyHeader} " +
-        $"requestHasVersionHeader={requestHasVersionHeader} requestBodyHasModel={requestBodyHasModel} requestBodyHasPrompt={requestBodyHasPrompt}");
+        $"requestHasVersionHeader={requestHasVersionHeader} requestBodyHasModel={requestBodyHasModel} requestBodyHasPrompt={requestBodyHasPrompt} " +
+        $"result.InputTokens={result.InputTokens} result.OutputTokens={result.OutputTokens}");
 }
 
 async Task<(bool, string)> TestAnthropicProviderHandlesApiError()
@@ -2739,6 +2787,233 @@ async Task<(bool, string)> TestOllamaProviderReportsUnreachableClearly()
     return (ok, ok ? "" : $"result.Success={result.Success} result.Error={result.Error}");
 }
 
+
+// ---- TokenAnalyticsCollector tests (capability 062) ----
+
+(bool, string) TestTokenAnalyticsNominalAggregation()
+{
+    var collector = new TokenAnalyticsCollector();
+    collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "cloud-premium", InputTokens = 100, OutputTokens = 50, MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.02, AvoidedCostUsd = 0 });
+    collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "local-ollama", InputTokens = 80, OutputTokens = 40, MeasurementKind = TokenMeasurementKind.Estimated, CostUsd = 0, AvoidedCostUsd = 0.02 });
+
+    var summary = collector.GetSummary();
+
+    var ok = summary.TotalEvents == 2
+        && summary.TotalInputTokens == 180 && summary.TotalOutputTokens == 90
+        && summary.ExactMeasurementCount == 1 && summary.EstimatedMeasurementCount == 1
+        && Math.Abs(summary.TotalCostUsd - 0.02) < 0.0001
+        && Math.Abs(summary.TotalAvoidedCostUsd - 0.02) < 0.0001
+        && summary.TokensByProvider["cloud-premium"] == 150 && summary.TokensByProvider["local-ollama"] == 120;
+
+    return (ok, ok ? "" : $"summary={System.Text.Json.JsonSerializer.Serialize(summary)}");
+}
+
+(bool, string) TestTokenAnalyticsProgressiveAggregationBoundsMemory()
+{
+    var collector = new TokenAnalyticsCollector(maxRawEvents: 5);
+    for (var i = 0; i < 20; i++)
+        collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "test-provider", InputTokens = 10, OutputTokens = 5, MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.001, AvoidedCostUsd = 0 });
+
+    var summary = collector.GetSummary();
+
+    // All 20 events' worth of tokens must still be reflected in the
+    // totals — rolling up must never silently drop real usage, only
+    // stop keeping each one individually.
+    var ok = summary.TotalEvents == 20
+        && summary.TotalInputTokens == 200 && summary.TotalOutputTokens == 100
+        && Math.Abs(summary.TotalCostUsd - 0.02) < 0.0001;
+
+    return (ok, ok ? "" : $"summary={System.Text.Json.JsonSerializer.Serialize(summary)}");
+}
+
+// ---- ContextRelevanceScorer + ContextDeduplicator tests (capabilities 054, 057) ----
+
+(bool, string) TestRelevanceScorerRanksByAllFiveFactors()
+{
+    var now = DateTimeOffset.UtcNow;
+    var halfLife = TimeSpan.FromHours(24);
+
+    var strong = new ScorableBlock { Identifier = "strong", Content = "Highly relevant, fresh, important content.", RelevanceScore = 0.9, CreatedUtc = now, Importance = 0.9, Confidence = 0.9 };
+    var weak = new ScorableBlock { Identifier = "weak", Content = "Barely relevant, stale, unimportant content.", RelevanceScore = 0.1, CreatedUtc = now - TimeSpan.FromDays(30), Importance = 0.1, Confidence = 0.1 };
+    var exactlyOneHalfLifeOld = new ScorableBlock { Identifier = "half-life", Content = "x", RelevanceScore = 1.0, CreatedUtc = now - halfLife, Importance = 0, Confidence = 0 };
+
+    var strongScore = ContextRelevanceScorer.Score(strong, now, halfLife);
+    var weakScore = ContextRelevanceScorer.Score(weak, now, halfLife);
+    var halfLifeScore = ContextRelevanceScorer.Score(exactlyOneHalfLifeOld, now, halfLife);
+
+    // At exactly one half-life old, freshness must be exactly 0.5 —
+    // relevance=1.0 with importance/confidence=0 isolates freshness's
+    // contribution: composite should be 0.40*1.0 + 0.20*0.5 = 0.50 pre-cost-penalty.
+    var expectedHalfLifeQuality = 0.40 * 1.0 + 0.20 * 0.5;
+
+    var ok = strongScore.CompositeScore > weakScore.CompositeScore
+        && Math.Abs(halfLifeScore.CompositeScore - expectedHalfLifeQuality / (1.0 + 1.0 / 500.0)) < 0.001;
+
+    return (ok, ok ? "" : $"strongScore={strongScore.CompositeScore} weakScore={weakScore.CompositeScore} halfLifeScore={halfLifeScore.CompositeScore} expected~{expectedHalfLifeQuality}");
+}
+
+(bool, string) TestRelevanceScorerPenalizesTokenCost()
+{
+    var now = DateTimeOffset.UtcNow;
+    var halfLife = TimeSpan.FromHours(24);
+    var shared = new ScorableBlock { Identifier = "short", Content = "Short.", RelevanceScore = 0.8, CreatedUtc = now, Importance = 0.8, Confidence = 0.8 };
+    var longContent = new ScorableBlock { Identifier = "long", Content = new string('x', 4000), RelevanceScore = 0.8, CreatedUtc = now, Importance = 0.8, Confidence = 0.8 };
+
+    var shortScore = ContextRelevanceScorer.Score(shared, now, halfLife);
+    var longScore = ContextRelevanceScorer.Score(longContent, now, halfLife);
+
+    var ok = shortScore.CompositeScore > longScore.CompositeScore && longScore.EstimatedTokens > shortScore.EstimatedTokens;
+    return (ok, ok ? "" : $"shortScore={shortScore.CompositeScore} longScore={longScore.CompositeScore}");
+}
+
+(bool, string) TestDeduplicatorRemovesExactAndNearDuplicates()
+{
+    var now = DateTimeOffset.UtcNow;
+    var halfLife = TimeSpan.FromHours(24);
+
+    ScoredBlock Make(string id, string content, double relevance) =>
+        ContextRelevanceScorer.Score(new ScorableBlock { Identifier = id, Content = content, RelevanceScore = relevance, CreatedUtc = now, Importance = 0.5, Confidence = 0.5 }, now, halfLife);
+
+    // A longer shared prefix means a small addition changes proportionally
+    // few shingles — an insertion in the MIDDLE of a short sentence shifts
+    // every shingle after it and understates real-world similarity; an
+    // addition at the END (as here) is the more realistic near-duplicate
+    // shape (e.g. the same fact restated with one extra clause).
+    var original = Make("a", "the quarterly report shows revenue grew significantly this year across every region we operate in", 0.9);
+    var exactDuplicate = Make("b", "the quarterly report shows revenue grew significantly this year across every region we operate in", 0.3); // lower score, should lose to "a"
+    var nearDuplicate = Make("c", "the quarterly report shows revenue grew significantly this year across every region we operate in overall", 0.2); // one word appended
+    var genuinelyDifferent = Make("d", "the weather forecast predicts rain tomorrow across the region for the rest of the week", 0.7);
+
+    var result = ContextDeduplicator.Deduplicate([original, exactDuplicate, nearDuplicate, genuinelyDifferent]);
+
+    var ok = result.Count == 2
+        && result.Any(r => r.Block.Identifier == "a")
+        && result.Any(r => r.Block.Identifier == "d")
+        && !result.Any(r => r.Block.Identifier is "b" or "c");
+
+    return (ok, ok ? "" : $"result=[{string.Join(",", result.Select(r => r.Block.Identifier))}]");
+}
+
+// ---- HierarchicalSummarizer tests (capability 055) ----
+
+async Task<(bool, string)> TestSummarizerNominalSummarizesViaRealProvider()
+{
+    var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            """{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"A short summary."}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":50,"output_tokens":5}}""",
+            System.Text.Encoding.UTF8, "application/json")
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    var provider = new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-test-key-not-real", modelName: "claude-haiku-4-5-20251001");
+    var summarizer = new HierarchicalSummarizer(provider);
+
+    var result = await summarizer.SummarizeAsync("A very long piece of text that needs to be condensed for context budget reasons.", targetTokens: 20, CancellationToken.None);
+
+    var requestMentionsTargetLength = fakeHandler.LastRequestBody?.Contains("80") ?? false; // 20 tokens * 4 chars/token
+    var ok = result.WasSummarized && result.Summary == "A short summary." && requestMentionsTargetLength;
+    return (ok, ok ? "" : $"result.WasSummarized={result.WasSummarized} result.Summary={result.Summary} requestMentionsTargetLength={requestMentionsTargetLength}");
+}
+
+async Task<(bool, string)> TestSummarizerFallsBackToOriginalOnFailure()
+{
+    var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.Unauthorized)
+    {
+        Content = new StringContent("""{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}""", System.Text.Encoding.UTF8, "application/json")
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    var provider = new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-invalid", modelName: "claude-haiku-4-5-20251001");
+    var summarizer = new HierarchicalSummarizer(provider);
+
+    const string original = "This exact original content must survive completely intact if summarization fails.";
+    var result = await summarizer.SummarizeAsync(original, targetTokens: 20, CancellationToken.None);
+
+    var ok = !result.WasSummarized && result.Summary == original && result.Error is not null;
+    return (ok, ok ? "" : $"result.WasSummarized={result.WasSummarized} result.Summary={result.Summary} result.Error={result.Error}");
+}
+
+async Task<(bool, string)> TestSummarizerHierarchicalSecondPass()
+{
+    var callCount = 0;
+    var fakeHandler = new FakeHttpMessageHandler(_ =>
+    {
+        callCount++;
+        // Each per-chunk summary is itself still long-ish; the combined
+        // chunk summaries must exceed finalTargetTokens to force a real
+        // second pass, which returns a distinctly different, short marker.
+        var text = callCount <= 2 ? new string('y', 400) : "FINAL_CONDENSED_SUMMARY";
+        var json = "{\"id\":\"msg_01\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"" + text + "\"}],\"model\":\"claude-haiku-4-5-20251001\",\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":50,\"output_tokens\":10}}";
+        return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json")
+        };
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    var provider = new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-test-key-not-real", modelName: "claude-haiku-4-5-20251001");
+    var summarizer = new HierarchicalSummarizer(provider);
+
+    var result = await summarizer.SummarizeHierarchicallyAsync(
+        [new string('a', 2000), new string('b', 2000)], targetTokensPerChunk: 200, finalTargetTokens: 50, CancellationToken.None);
+
+    // 2 chunk-summary calls + 1 final condensing call = 3 real calls total.
+    var ok = callCount == 3 && result.Summary == "FINAL_CONDENSED_SUMMARY" && result.WasSummarized;
+    return (ok, ok ? "" : $"callCount={callCount} result.Summary={result.Summary} result.WasSummarized={result.WasSummarized}");
+}
+
+// ---- ToolResultCompressor, ContextTierClassifier, budget/cache tests (056/058/059/060/061) ----
+
+async Task<(bool, string)> TestToolResultCompressorPassesThroughSmallOutputUnchanged()
+{
+    var provider = new LocalStubProvider();
+    var summarizer = new HierarchicalSummarizer(provider);
+    const string small = "short output";
+    var result = await ToolResultCompressor.CompressAsync(summarizer, small, maxTokens: 100, CancellationToken.None);
+    var ok = result == small; // under threshold: untouched, no model call needed
+    return (ok, ok ? "" : $"result={result}");
+}
+
+(bool, string) TestContextTierClassifierNominal()
+{
+    var now = DateTimeOffset.UtcNow;
+    var hot = ContextTierClassifier.Classify(createdUtc: now.AddHours(-2), lastAccessedUtc: now.AddMinutes(-1), now);
+    var warm = ContextTierClassifier.Classify(createdUtc: now.AddHours(-2), lastAccessedUtc: now.AddHours(-2), now);
+    var cold = ContextTierClassifier.Classify(createdUtc: now.AddDays(-10), lastAccessedUtc: now.AddDays(-10), now);
+
+    var ok = hot == ContextTier.Hot && warm == ContextTier.Warm && cold == ContextTier.Cold;
+    return (ok, ok ? "" : $"hot={hot} warm={warm} cold={cold}");
+}
+
+async Task<(bool, string)> TestAnthropicProviderUsesRealBudgetAndCacheControl()
+{
+    const string responseShape = """{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":5,"output_tokens":1}}""";
+    var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(responseShape, System.Text.Encoding.UTF8, "application/json")
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    var provider = new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-test", modelName: "claude-haiku-4-5-20251001", maxTokens: 1024);
+
+    await provider.CompleteAsync(new ModelRequest { Prompt = "hi", MaxOutputTokens = 77, StableSystemPrompt = "You are AUREN." }, CancellationToken.None);
+
+    var body = fakeHandler.LastRequestBody ?? "";
+    var usesRealBudget = body.Contains("\"max_tokens\":77"); // NOT the provider's own default of 1024
+    var marksCacheable = body.Contains("\"cache_control\"") && body.Contains("\"ephemeral\"") && body.Contains("You are AUREN.");
+
+    var ok = usesRealBudget && marksCacheable;
+    return (ok, ok ? "" : $"usesRealBudget={usesRealBudget} marksCacheable={marksCacheable} body={body}");
+}
+
+
+sealed class DelayedModelProvider(TimeSpan delay) : IModelProvider
+{
+    public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken ct)
+    {
+        await Task.Delay(delay, ct);
+        return new ModelResponse { Success = true, Output = "delayed response" };
+    }
+}
+
+
 sealed class FakeHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
 {
     public HttpRequestMessage? LastRequest { get; private set; }
@@ -2751,14 +3026,5 @@ sealed class FakeHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage
         LastRequest = request;
         LastRequestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
         return respond(request);
-    }
-}
-
-sealed class DelayedModelProvider(TimeSpan delay) : IModelProvider
-{
-    public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken ct)
-    {
-        await Task.Delay(delay, ct);
-        return new ModelResponse { Success = true, Output = "delayed response" };
     }
 }

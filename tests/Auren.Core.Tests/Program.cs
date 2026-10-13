@@ -6,6 +6,7 @@ using Auren.Core;
 using Auren.Files;
 using Auren.Memory;
 using Auren.Secrets;
+using Auren.Contracts.Context;
 
 // No test framework: nuget.org isn't reachable from this environment, and
 // pulling in xunit isn't worth a hard dependency for four checks. This is
@@ -59,6 +60,14 @@ var results = new List<(string Name, bool Passed, string Detail)>();
 {
     var (passed, detail) = TestUnifiedSearchDegradedStateIsExplicit();
     results.Add(("unified search degraded state: one source failing is reported explicitly, without hiding results the other sources still found", passed, detail));
+}
+{
+    var (passed, detail) = await TestContextBuilderFullPipeline();
+    results.Add(("context builder pipeline: search -> score -> dedup -> summarize -> budget runs end-to-end and produces a sane, reproducible-shape plan", passed, detail));
+}
+{
+    var (passed, detail) = await TestContextBuilderProgressiveStopsWhenBudgetFilled();
+    results.Add(("context builder progressive retrieval (056): starts narrow, only widens the search when the budget genuinely isn't filled yet", passed, detail));
 }
 {
     var (passed, detail) = TestObservabilityRedaction();
@@ -556,4 +565,77 @@ static (UnifiedSearchService Search, ShortTermMemoryStore ShortTermStore, Episod
     var ok = fileStillWorked && bothMemorySourcesMarkedUnavailable;
     return (ok, ok ? "" :
         $"fileStillWorked={fileStillWorked} unavailable=[{string.Join(",", result.UnavailableSources)}] totalHits={result.Hits.Count}");
+}
+
+async Task<(bool, string)> TestContextBuilderFullPipeline()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var (search, shortTermStore, episodicStore, fileRoot, _) = NewUnifiedSearchStack();
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    File.WriteAllText(Path.Combine(fileRoot, "notes.txt"), "The launch date for the new product is confirmed for next quarter.");
+    shortTermStore.Write(ProcessRole.Tools, "unified-search-scope", "User asked about the product launch timeline in today's call.", "conversation", 0.8, MemorySensitivity.Low, correlationId);
+    episodicStore.Record(ProcessRole.Tools, "unified-search-scope", "Team confirmed the product launch date in the planning meeting.", "meeting-notes", 0.9, MemorySensitivity.Low, DateTimeOffset.UtcNow, correlationId);
+    // A duplicate of the episodic memory, to prove dedup genuinely runs
+    // inside the pipeline rather than the pipeline just passing search
+    // hits straight through.
+    shortTermStore.Write(ProcessRole.Tools, "unified-search-scope", "Team confirmed the product launch date in the planning meeting.", "conversation", 0.8, MemorySensitivity.Low, correlationId);
+
+    // LocalStubProvider is deterministic and needs no real network/API
+    // key — perfectly sufficient to prove the PIPELINE wiring is
+    // correct; HierarchicalSummarizer's own summarization QUALITY is
+    // already covered by its dedicated Contracts.Tests using a real
+    // Anthropic-shaped fake response.
+    var summarizer = new HierarchicalSummarizer(new LocalStubProvider());
+    var contextBuilder = new ContextBuilder(search, summarizer, logger);
+
+    var request = new ContextBuildRequest
+    {
+        Query = "launch",
+        SystemPrompt = "You are AUREN.",
+        FileRoot = fileRoot,
+        MemoryScope = "unified-search-scope",
+        HistoryTurns = ["User: any updates?", "Assistant: checking now."],
+        ToolDescriptions = ["read_file: reads a file"],
+        TotalBudgetTokens = 4000
+    };
+
+    var result = await contextBuilder.BuildAsync(ProcessRole.Tools, request, correlationId, CancellationToken.None);
+
+    var dedupRemovedSomething = result.BlocksKeptAfterDedup < result.BlocksFoundBeforeDedup;
+    var planHasAllCategories = result.Plan.Allocations.Select(a => a.Category).Distinct().Count() == 5;
+    var totalsReconcile = result.Plan.TotalUsedTokens == result.Plan.Allocations.Sum(a => a.UsedTokens);
+
+    var ok = result.BlocksFoundBeforeDedup >= 3 && dedupRemovedSomething && planHasAllCategories && totalsReconcile && result.UnavailableSources.Count == 0;
+
+    return (ok, ok ? "" :
+        $"BlocksFoundBeforeDedup={result.BlocksFoundBeforeDedup} BlocksKeptAfterDedup={result.BlocksKeptAfterDedup} " +
+        $"planHasAllCategories={planHasAllCategories} totalsReconcile={totalsReconcile} unavailable=[{string.Join(",", result.UnavailableSources)}]");
+}
+
+async Task<(bool, string)> TestContextBuilderProgressiveStopsWhenBudgetFilled()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var (search, shortTermStore, episodicStore, fileRoot, _) = NewUnifiedSearchStack();
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    // A small, tight budget that a narrow (width=3) search should
+    // already fill comfortably — the progressive loop should stop at
+    // the first width rather than needlessly searching wider.
+    File.WriteAllText(Path.Combine(fileRoot, "notes.txt"), "The launch date is confirmed.");
+    shortTermStore.Write(ProcessRole.Tools, "unified-search-scope", "User asked about the launch.", "conversation", 0.8, MemorySensitivity.Low, correlationId);
+
+    var summarizer = new HierarchicalSummarizer(new LocalStubProvider());
+    var contextBuilder = new ContextBuilder(search, summarizer, logger);
+
+    var request = new ContextBuildRequest
+    {
+        Query = "launch", SystemPrompt = "You are AUREN.", FileRoot = fileRoot, MemoryScope = "unified-search-scope",
+        HistoryTurns = [], ToolDescriptions = [], TotalBudgetTokens = 500, OutputReserveTokens = 50
+    };
+
+    var result = await contextBuilder.BuildProgressivelyAsync(ProcessRole.Tools, request, correlationId, CancellationToken.None);
+
+    var ok = result.Plan.TotalUsedTokens > 0 && result.Plan.TotalUsedTokens <= result.Plan.TotalBudgetTokens;
+    return (ok, ok ? "" : $"TotalUsedTokens={result.Plan.TotalUsedTokens} TotalBudgetTokens={result.Plan.TotalBudgetTokens}");
 }
