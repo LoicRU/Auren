@@ -156,8 +156,41 @@ app.MapPost("/api/onboarding/undo", (UndoRequest request) =>
     return Results.Ok(new { restoreResult.Success, restoredContent = Encoding.UTF8.GetString(restoredContent), restoreResult.Error });
 });
 
+// GET /api/settings — the one real global safety control this UI exposes:
+// the actual Kill Switch (014), not a cosmetic toggle. Read from the same
+// SQLite-backed KillSwitch instance /api/status already queries.
+app.MapGet("/api/settings", () =>
+{
+    var status = killSwitch.GetStatus();
+    return Results.Ok(new
+    {
+        killSwitchEngaged = status.Engaged,
+        engagedAtUtc = status.EngagedAtUtc,
+        engagedBy = status.EngagedBy?.ToString(),
+        reason = status.Reason
+    });
+});
+
+// POST /api/settings/killswitch — engage or resume the real Kill Switch.
+// Attributed to ProcessRole.UI (defined in Protocol.cs, never used
+// elsewhere until now) rather than SessionAgent: a human acting through
+// this settings panel is a distinct provenance from the automated file
+// writes the rest of this app performs, and the audit log / kill-switch
+// status should say so rather than blur the two together.
+app.MapPost("/api/settings/killswitch", (KillSwitchRequest request) =>
+{
+    if (request.Engage)
+        killSwitch.Engage(ProcessRole.UI, string.IsNullOrWhiteSpace(request.Reason) ? "Engaged from onboarding settings panel" : request.Reason, request.CorrelationId);
+    else
+        killSwitch.Resume(ProcessRole.UI, request.CorrelationId);
+
+    var status = killSwitch.GetStatus();
+    return Results.Ok(new { killSwitchEngaged = status.Engaged, request.CorrelationId });
+});
+
 app.Run();
 
 record PreviewRequest(string Content, string CorrelationId);
 record ExecuteRequest(string Content, string? PreviousHash, string CorrelationId);
 record UndoRequest(string CorrelationId);
+record KillSwitchRequest(bool Engage, string? Reason, string CorrelationId);
