@@ -107,7 +107,17 @@ public sealed class CircuitBreaker(int failureThreshold, TimeSpan openDuration)
 /// </summary>
 public sealed class ResilientExecutor(CircuitBreaker circuitBreaker, StructuredLogger logger)
 {
-    private static readonly string[] NonRetryablePrefixes = ["policy_denied", "kill_switch_engaged", "category_frozen"];
+    // Token-optimization audit, Pass 4: "provider_not_configured" (a
+    // model provider with no API key/credentials, see
+    // AnthropicCloudProvider/UnconfiguredCloudProvider) added here —
+    // confirmed by reading both providers that produce it deterministic
+    // and never transient: credentials don't appear between attempt 1
+    // and attempt 2 milliseconds later. Observed for real in this
+    // session's own demo run (`dotnet run --project src/Auren.Core`):
+    // "Attempt 1/2... Attempt 2/2... failed: provider_not_configured"
+    // for cloud-premium, twice, every time it's eligible but unconfigured.
+    private static readonly string[] NonRetryablePrefixes =
+        ["policy_denied", "kill_switch_engaged", "category_frozen", "provider_not_configured"];
 
     private static bool IsRetryable(CommandResultPayload result) =>
         result.Error is null || !NonRetryablePrefixes.Any(p => result.Error.Contains(p, StringComparison.Ordinal));
