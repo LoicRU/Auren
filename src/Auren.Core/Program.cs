@@ -877,6 +877,58 @@ logger.Info(
     $"rebuilding from the identical request twice is reproducible={reproducible} (expected true).",
     searchCorrelationId);
 
+// Demo: capabilities 052/054/055/057/062, the full context engineering
+// pipeline — search, five-factor scoring, deduplication, real
+// summarization (via whichever real model tier is actually available),
+// and token analytics, composed into one call rather than demonstrated
+// as separate disconnected pieces.
+var tokenAnalytics = new TokenAnalyticsCollector();
+var pipelineSummarizer = new HierarchicalSummarizer(new DelegatingProvider(modelRouter, ProcessRole.SessionAgent));
+var contextBuilder = new ContextBuilder(unifiedSearchService, pipelineSummarizer, logger);
+
+File.WriteAllText(Path.Combine(filesWorkspaceDir, "launch-details.txt"),
+    "The product launch has been moved up by two weeks based on positive feedback from the beta testing program. " +
+    "Marketing materials are being finalized and the press release is scheduled to go out the same day as the launch. " +
+    "Customer support has been briefed on the new features and expected volume increase.");
+var pipelineResult = await contextBuilder.BuildAsync(
+    ProcessRole.SessionAgent,
+    new ContextBuildRequest
+    {
+        Query = "launch",
+        SystemPrompt = "You are AUREN, a Windows AI assistant.",
+        FileRoot = filesWorkspaceDir,
+        MemoryScope = "demo-conversation",
+        HistoryTurns = ["User: what's the latest on the launch?", "Assistant: let me check."],
+        ToolDescriptions = fileToolRegistry.All.Select(t => $"{t.Name}: {t.Description}").ToList(),
+        TotalBudgetTokens = 3000,
+        // Deliberately tiny: UnifiedSearchHit snippets are short by
+        // design (file hits carry metadata, not full content; memory
+        // hits are truncated to 80 chars in 082) — a realistic threshold
+        // would rarely trigger on this demo's own content, so this is
+        // set low specifically to exercise the real summarization path
+        // (DelegatingProvider -> ModelRouter -> a real provider tier),
+        // not because 10 tokens is a sensible production default.
+        SummarizeAboveTokens = 10
+    },
+    searchCorrelationId, cts.Token);
+
+tokenAnalytics.Record(new TokenUsageEvent
+{
+    TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "context-pipeline", InputTokens = pipelineResult.Plan.TotalUsedTokens, OutputTokens = 0,
+    MeasurementKind = TokenMeasurementKind.Estimated, CostUsd = 0, AvoidedCostUsd = 0
+});
+var analyticsSummary = tokenAnalytics.GetSummary();
+
+logger.Info(
+    $"Context pipeline demo -> {pipelineResult.BlocksFoundBeforeDedup} block(s) found, {pipelineResult.BlocksKeptAfterDedup} kept after dedup, " +
+    $"{pipelineResult.BlocksSummarized} summarized, final plan used {pipelineResult.Plan.TotalUsedTokens}/{pipelineResult.Plan.TotalBudgetTokens} tokens; " +
+    $"unavailable sources: {(pipelineResult.UnavailableSources.Count == 0 ? "none" : string.Join(",", pipelineResult.UnavailableSources))}.",
+    searchCorrelationId);
+logger.Info(
+    $"Token analytics demo -> {analyticsSummary.TotalEvents} event(s) recorded, {analyticsSummary.TotalInputTokens} input token(s) tracked " +
+    $"({analyticsSummary.ExactMeasurementCount} exact, {analyticsSummary.EstimatedMeasurementCount} estimated — kept distinguishable, not blended).",
+    searchCorrelationId);
+
 // Demo: capability 029, the diagnostic bundle. Generated last, after
 // every other demo above, so it reflects real accumulated state — grants
 // from bootstrap plus the demo overwrite/undo, a kill switch that was
