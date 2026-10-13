@@ -94,31 +94,75 @@ public sealed class ContextBuilder(
         var scored = ContextRelevanceScorer.RankBySorted(scorable, now, freshnessHalfLife: TimeSpan.FromDays(7));
         var deduplicated = ContextDeduplicator.Deduplicate(scored);
 
-        var summarizedCount = 0;
-        var finalSnippets = new List<string>();
-        foreach (var block in deduplicated)
-        {
-            if (block.EstimatedTokens > request.SummarizeAboveTokens)
-            {
-                var summary = await summarizer.SummarizeAsync(block.Block.Content, request.SummarizeAboveTokens, ct);
-                finalSnippets.Add(summary.Summary);
-                if (summary.WasSummarized) summarizedCount++;
-            }
-            else finalSnippets.Add(block.Block.Content);
-        }
-
-        var plan = ContextBudgetBuilder.Build(new ContextBudgetRequest
+        // Token-optimization audit, Pass 5: summarizing is a real LLM
+        // call per oversized block — not a deterministic operation, and
+        // not free. The per-block SummarizeAboveTokens threshold alone
+        // can't tell whether the budget actually needs any shrinking:
+        // several individually-"oversized" blocks can still add up to
+        // less than the memory category's real share of a generous
+        // budget, in which case summarizing any of them buys nothing
+        // (the content would have gone through whole either way) at the
+        // cost of a real model call per block. So: try the raw,
+        // unsummarized content against the EXACT same budget builder
+        // first (cheap — pure arithmetic, no model call) using THIS
+        // request's own SystemPrompt/HistoryTurns/ToolDescriptions, which
+        // determine how much of the budget memory actually gets. If the
+        // whole thing already fits (Memory allocation not truncated),
+        // that plan already IS the right answer — use it as-is and skip
+        // every summarization call. Only when it genuinely doesn't fit
+        // does this fall back to the exact per-block behavior this
+        // codebase already had and already tests.
+        var rawSnippets = deduplicated.Select(b => b.Block.Content).ToList();
+        var provisionalPlan = ContextBudgetBuilder.Build(new ContextBudgetRequest
         {
             TotalBudgetTokens = request.TotalBudgetTokens,
             SystemPrompt = request.SystemPrompt,
-            MemorySnippets = finalSnippets,
+            MemorySnippets = rawSnippets,
             HistoryTurns = request.HistoryTurns,
             ToolDescriptions = request.ToolDescriptions,
             OutputReserveTokens = request.OutputReserveTokens
         });
+        var memoryAlreadyFits = !provisionalPlan.Allocations.Single(a => a.Category == ContextCategory.Memory).Truncated;
+
+        ContextBudgetPlan plan;
+        var summarizedCount = 0;
+
+        if (memoryAlreadyFits)
+        {
+            // The budget this call would have computed anyway already
+            // has room for every block's full content — summarizing any
+            // of them would only spend a real model call to produce
+            // something that fits no better and says less.
+            plan = provisionalPlan;
+        }
+        else
+        {
+            var finalSnippets = new List<string>();
+            foreach (var block in deduplicated)
+            {
+                if (block.EstimatedTokens > request.SummarizeAboveTokens)
+                {
+                    var summary = await summarizer.SummarizeAsync(block.Block.Content, request.SummarizeAboveTokens, ct);
+                    finalSnippets.Add(summary.Summary);
+                    if (summary.WasSummarized) summarizedCount++;
+                }
+                else finalSnippets.Add(block.Block.Content);
+            }
+
+            plan = ContextBudgetBuilder.Build(new ContextBudgetRequest
+            {
+                TotalBudgetTokens = request.TotalBudgetTokens,
+                SystemPrompt = request.SystemPrompt,
+                MemorySnippets = finalSnippets,
+                HistoryTurns = request.HistoryTurns,
+                ToolDescriptions = request.ToolDescriptions,
+                OutputReserveTokens = request.OutputReserveTokens
+            });
+        }
 
         logger.Info(
-            $"Context builder: {searchResult.Hits.Count} found -> {deduplicated.Count} after dedup -> {summarizedCount} summarized -> {plan.TotalUsedTokens}/{plan.TotalBudgetTokens} tokens used.",
+            $"Context builder: {searchResult.Hits.Count} found -> {deduplicated.Count} after dedup -> " +
+            $"{(memoryAlreadyFits ? "fit the budget as-is, 0 summarization calls needed" : $"{summarizedCount} summarized")} -> {plan.TotalUsedTokens}/{plan.TotalBudgetTokens} tokens used.",
             correlationId);
 
         return new ContextBuildResult

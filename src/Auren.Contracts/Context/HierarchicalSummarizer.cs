@@ -23,8 +23,21 @@ public sealed class HierarchicalSummarizer(IModelProvider provider)
     public async Task<SummarizationResult> SummarizeAsync(string content, int targetTokens, CancellationToken ct)
     {
         var approxTargetChars = targetTokens * 4;
-        var prompt = $"Summarize the following text in approximately {approxTargetChars} characters, preserving the key facts. Return only the summary, nothing else.\n\n{content}";
-        var response = await provider.CompleteAsync(new ModelRequest { Prompt = prompt, Priority = RoutingPriority.Cost }, ct);
+        // Token-optimization audit finding B-6: the instruction text below
+        // is identical across every call that shares the same
+        // targetTokens — which is every oversized block in one
+        // ContextBuilder request (same SummarizeAboveTokens), and every
+        // regular chunk in one SummarizeHierarchicallyAsync pass (same
+        // targetTokensPerChunk). Sent as StableSystemPrompt rather than
+        // concatenated into Prompt, a provider that supports real prompt
+        // caching (AnthropicCloudProvider) can serve repeat calls within
+        // the same batch from cache instead of re-billing this fixed
+        // instruction as fresh input tokens every time. Providers without
+        // caching (Ollama, the local stub) still receive the exact same
+        // combined text as before — they just reassemble it themselves.
+        var instruction = $"Summarize the following text in approximately {approxTargetChars} characters, preserving the key facts. Return only the summary, nothing else.";
+        var response = await provider.CompleteAsync(
+            new ModelRequest { Prompt = content, StableSystemPrompt = instruction, Priority = RoutingPriority.Cost }, ct);
 
         return response.Success
             ? new SummarizationResult { Summary = response.Output!, WasSummarized = true, Error = null }
