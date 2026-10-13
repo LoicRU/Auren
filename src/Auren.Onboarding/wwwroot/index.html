@@ -10,7 +10,17 @@
 <header>
   <h1>AUREN</h1>
   <p class="subtitle">Configuration initiale</p>
+  <p class="hint">Appuyez sur <kbd>Ctrl</kbd>+<kbd>K</kbd> (ou <kbd>⌘</kbd>+<kbd>K</kbd>) pour ouvrir la palette de commandes.</p>
 </header>
+
+<!-- Capability 133, accueil adaptatif : ce bandeau change de texte selon
+     l'état réel détecté (premier démarrage vs retour), jamais un message
+     générique figé — rempli par adaptHome() dans app.js d'après la vraie
+     réponse de /api/onboarding/current. -->
+<section aria-labelledby="home-banner-heading" id="home-banner" hidden>
+  <h2 id="home-banner-heading" class="sr-only">Accueil</h2>
+  <p id="home-banner-text"></p>
+</section>
 
 <!-- The six states the manual requires (listening/reasoning/acting/
      confirming/error/offline), always visible, never decorative: only
@@ -65,7 +75,33 @@
       <pre id="receipt-output" role="region" aria-label="Résultat de l'exécution"></pre>
     </section>
   </section>
+
+  <!-- Capability 132, paramètres : le seul réglage global réel que cette
+       UI expose est le vrai Kill Switch (014) — pas une case à cocher
+       décorative, le même mécanisme qui coupe réellement toute décision
+       du Policy Engine. -->
+  <section aria-labelledby="settings-heading">
+    <h2 id="settings-heading">Paramètres</h2>
+    <p>État du Kill Switch général : <strong id="settings-killswitch-state">chargement…</strong></p>
+    <p id="settings-killswitch-detail" class="hint"></p>
+    <div class="actions">
+      <button id="btn-killswitch-engage" type="button">Engager le Kill Switch</button>
+      <button id="btn-killswitch-resume" type="button">Désengager le Kill Switch</button>
+    </div>
+  </section>
 </main>
+
+<!-- Capability 131, palette de commandes : actions réelles de cette page,
+     jamais une liste décorative — chaque entrée appelle directement la
+     même fonction que le bouton équivalent. Fermée par défaut, ouverte
+     par Ctrl+K/Cmd+K ou le bouton d'aide ci-dessus. -->
+<div id="command-palette" class="command-palette" hidden role="dialog" aria-modal="true" aria-labelledby="command-palette-heading">
+  <div class="command-palette-box">
+    <h2 id="command-palette-heading" class="sr-only">Palette de commandes</h2>
+    <input id="command-palette-input" type="text" placeholder="Tapez une commande…" aria-label="Rechercher une commande" autocomplete="off">
+    <ul id="command-palette-list" role="listbox" aria-label="Commandes disponibles"></ul>
+  </div>
+</div>
 
 <script src="app.js"></script>
 </body>
