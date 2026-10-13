@@ -34,7 +34,17 @@ public sealed class OllamaProvider : IModelProvider
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var requestBody = new OllamaRequest { Model = _modelName, Prompt = request.Prompt, Stream = false };
+            // Ollama's API has no separate "system" concept this client
+            // uses, and no prompt-caching equivalent — so a caller's
+            // StableSystemPrompt (e.g. HierarchicalSummarizer's fixed
+            // instruction text, split out so Anthropic can cache it) is
+            // still honored here, just reassembled into one prompt rather
+            // than dropped. Dropping it silently would have been a real
+            // regression the day anything routed a StableSystemPrompt
+            // request to the free/local tier that Cost-priority routing
+            // naturally prefers.
+            var effectivePrompt = request.StableSystemPrompt is { } sp ? $"{sp}\n\n{request.Prompt}" : request.Prompt;
+            var requestBody = new OllamaRequest { Model = _modelName, Prompt = effectivePrompt, Stream = false };
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/api/generate")
             {

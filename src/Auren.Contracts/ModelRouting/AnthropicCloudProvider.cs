@@ -99,7 +99,9 @@ public sealed class AnthropicCloudProvider : IModelProvider
             return new ModelResponse
             {
                 Success = true, Output = text, ProviderUsed = _modelName, Duration = sw.Elapsed,
-                InputTokens = parsed?.Usage?.InputTokens, OutputTokens = parsed?.Usage?.OutputTokens
+                InputTokens = parsed?.Usage?.InputTokens, OutputTokens = parsed?.Usage?.OutputTokens,
+                CacheReadInputTokens = parsed?.Usage?.CacheReadInputTokens,
+                CacheCreationInputTokens = parsed?.Usage?.CacheCreationInputTokens
             };
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
@@ -163,6 +165,12 @@ public sealed class AnthropicCloudProvider : IModelProvider
     {
         public int InputTokens { get; init; }
         public int OutputTokens { get; init; }
+        // Present whenever a request carries a cache_control block, per
+        // Anthropic's Messages API — absent (null) on a plain, uncached
+        // request. Real measured values, mapped through the same
+        // snake_case naming policy as the two fields above.
+        public int? CacheReadInputTokens { get; init; }
+        public int? CacheCreationInputTokens { get; init; }
     }
 
     private sealed class AnthropicContentBlock

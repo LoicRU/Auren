@@ -21,13 +21,28 @@ public sealed class LocalStubProvider : IModelProvider
         QualityScore = 0.4,
         CostPerCall = 0.0,
         TypicalLatency = TimeSpan.FromMilliseconds(20),
-        HandlesConfidentialData = true
+        HandlesConfidentialData = true,
+        // Not an invented market price: a structural fact about this
+        // specific class — CompleteAsync above makes no network call and
+        // no external request of any kind, so every rate is genuinely,
+        // verifiably zero, not merely unmeasured.
+        Pricing = new ModelPricing
+        {
+            InputUsdPerMillionTokens = 0, OutputUsdPerMillionTokens = 0,
+            CacheReadUsdPerMillionTokens = 0, CacheCreationUsdPerMillionTokens = 0,
+            SourceAndDate = "Structural: LocalStubProvider makes no network call, 2026-10-13"
+        }
     };
 
     public Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken ct)
     {
         var sw = Stopwatch.StartNew();
-        var output = $"[local-stub] Acknowledged a {request.Prompt.Length}-character prompt. " +
+        // Mirrors the same reassembly OllamaProvider does for
+        // StableSystemPrompt, so the reported length reflects what a
+        // real provider would actually have received — this stub stays
+        // honest about input size even though it never reads the content.
+        var effectiveLength = (request.StableSystemPrompt?.Length ?? 0) + request.Prompt.Length;
+        var output = $"[local-stub] Acknowledged a {effectiveLength}-character prompt. " +
                      "This is a deterministic placeholder response, not a real model completion.";
         sw.Stop();
 
