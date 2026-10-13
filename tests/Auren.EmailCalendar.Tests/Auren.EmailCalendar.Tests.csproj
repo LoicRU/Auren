@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Auren.Contracts\Auren.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Auren.Secrets\Auren.Secrets.csproj" />
+    <ProjectReference Include="..\..\src\Auren.EmailCalendar\Auren.EmailCalendar.csproj" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+</Project>
