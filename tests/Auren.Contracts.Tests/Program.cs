@@ -266,6 +266,18 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("model router failover: a real cloud failure falls over to the local provider, not a mocked success path", passed, detail));
 }
 {
+    var (passed, detail) = await TestModelRouterPropagatesRealTokenCountsFromProvider();
+    results.Add(("model router token propagation (token-optimization audit B-7): a provider's real input/output/cache token counts reach the caller through the router, instead of being discarded on the only path a real caller actually takes", passed, detail));
+}
+{
+    var (passed, detail) = await TestModelRouterRecordsRealUsageWhenCollectorWired();
+    results.Add(("model router token analytics wiring (token-optimization audit B-7): when a TokenAnalyticsCollector is supplied, a real completion is recorded with the correct measurement kind, cost, and avoided cost computed from the actually-eligible providers", passed, detail));
+}
+{
+    var (passed, detail) = await TestModelRouterCostUsdReflectsRealPricingNotCostPerCall();
+    results.Add(("model router real cost (token-optimization audit B-9/Pass 4): CostUsd is computed from the provider's configured per-token Pricing and the call's real token counts, genuinely distinct from the routing-time CostPerCall heuristic", passed, detail));
+}
+{
     var (passed, detail) = await TestModelRouterZeroCloudModeIsStructural();
     results.Add(("model router zero-cloud mode: freezing Network structurally excludes cloud providers before ranking even happens", passed, detail));
 }
@@ -330,6 +342,10 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("anthropic provider nominal: a genuine Anthropic-shaped response is parsed correctly, and the request sent matches the real API contract", passed, detail));
 }
 {
+    var (passed, detail) = await TestAnthropicProviderParsesCacheTokens();
+    results.Add(("anthropic provider cache tokens (token-optimization audit B-5): cache_read_input_tokens/cache_creation_input_tokens are parsed from a real cached-response shape, and absent (not zero) when a response has none", passed, detail));
+}
+{
     var (passed, detail) = await TestAnthropicProviderHandlesApiError();
     results.Add(("anthropic provider crash-safety: a real API error response (e.g. auth failure) is surfaced clearly, not thrown as an unhandled exception", passed, detail));
 }
@@ -348,6 +364,38 @@ var results = new List<(string Name, bool Passed, string Detail)>();
 {
     var (passed, detail) = TestTokenAnalyticsProgressiveAggregationBoundsMemory();
     results.Add(("token analytics progressive aggregation: raw event count stays bounded while totals still reflect every event, including rolled-up ones", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenAnalyticsTracksRealCacheTokens();
+    results.Add(("token analytics cache tracking (token-optimization audit B-5): real cache-read/cache-creation tokens aggregate separately from ordinary input/output tokens", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenCostCalculatorKnownInputAndOutput();
+    results.Add(("token cost calculator (audit B-9/Pass 4): a configured input+output rate produces an exact, Known cost from real token counts", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenCostCalculatorCacheReadIsPricedSeparatelyFromInput();
+    results.Add(("token cost calculator: cache-read tokens are priced at their own configured rate, never folded into the input bucket (no double counting)", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenCostCalculatorCacheCreationIsPricedSeparately();
+    results.Add(("token cost calculator: cache-creation tokens are priced at their own configured rate", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenCostCalculatorMissingPricingIsUnknownNotZeroCost();
+    results.Add(("token cost calculator: no pricing configured at all yields Unknown with every nonzero bucket named, never a silent $0", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenCostCalculatorPartiallyKnownWhenCacheRateMissing();
+    results.Add(("token cost calculator: input/output priced but cache rate missing yields PartiallyKnown, pricing only what it actually knows", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenCostCalculatorZeroTokensWithPricingIsKnownZeroCost();
+    results.Add(("token cost calculator: zero real usage with pricing configured is Known-zero, distinct in kind from Unknown-zero", passed, detail));
+}
+{
+    var (passed, detail) = TestTokenCostCalculatorNeverDoubleCountsAcrossBuckets();
+    results.Add(("token cost calculator: input and cache-read tokens at different rates sum to the exact expected total, not a naive combined-bucket estimate", passed, detail));
 }
 {
     var (passed, detail) = TestRelevanceScorerRanksByAllFiveFactors();
@@ -372,6 +420,14 @@ var results = new List<(string Name, bool Passed, string Detail)>();
 {
     var (passed, detail) = await TestSummarizerHierarchicalSecondPass();
     results.Add(("summarizer hierarchical: chunk summaries that still exceed the final budget trigger a real second summarization pass", passed, detail));
+}
+{
+    var (passed, detail) = await TestSummarizerSplitsStableInstructionForCaching();
+    results.Add(("summarizer caching (token-optimization audit B-6): the fixed instruction is sent as a cacheable system prompt, separate from the raw content, so repeat calls with the same target length can hit Anthropic's prompt cache", passed, detail));
+}
+{
+    var (passed, detail) = await TestSummarizerInstructionReachesOllamaAndLocalStubWhenSplit();
+    results.Add(("summarizer caching regression guard: providers without a system-prompt concept (Ollama, local stub) still receive the full instruction, just reassembled rather than dropped", passed, detail));
 }
 {
     var (passed, detail) = await TestToolResultCompressorPassesThroughSmallOutputUnchanged();
@@ -2372,10 +2428,155 @@ async Task<(bool, string)> TestModelRouterFailoverToLocalWhenCloudFails()
 
     var cloudCircuit = router.GetProviderCircuitStatus("cloud-premium");
 
+    // Token-optimization audit, Pass 4: "provider_not_configured" is now
+    // a non-retryable, non-circuit-counted failure (ResilientExecutor) —
+    // the same treatment policy_denied already got, since a missing API
+    // key is a static configuration fact, not evidence the provider is
+    // unhealthy. It correctly never trips the circuit breaker anymore
+    // (previously ConsecutiveFailures >= 1 here, from two wasted retry
+    // attempts that could never have succeeded). The real point of this
+    // test — failover genuinely happens, not a mocked success — still
+    // holds regardless of how the circuit breaker treats this failure.
     var ok = result.Success && result.ProviderUsed == "local-stub"
-        && cloudCircuit.ConsecutiveFailures >= 1; // the real failure was actually recorded, not swallowed
+        && cloudCircuit.State == CircuitState.Closed && cloudCircuit.ConsecutiveFailures == 0;
 
-    return (ok, ok ? "" : $"result.Success={result.Success} result.ProviderUsed={result.ProviderUsed} cloudCircuit.ConsecutiveFailures={cloudCircuit.ConsecutiveFailures}");
+    return (ok, ok ? "" :
+        $"result.Success={result.Success} result.ProviderUsed={result.ProviderUsed} " +
+        $"cloudCircuit.State={cloudCircuit.State} cloudCircuit.ConsecutiveFailures={cloudCircuit.ConsecutiveFailures}");
+}
+
+async Task<(bool, string)> TestModelRouterPropagatesRealTokenCountsFromProvider()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var (db, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, NewTempDir());
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-cached", ["complete"], RiskLevel.Medium, "test");
+
+    var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            """{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":15,"output_tokens":8,"cache_read_input_tokens":900,"cache_creation_input_tokens":0}}""",
+            System.Text.Encoding.UTF8, "application/json")
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    var cloudProfile = new ModelProviderProfile
+    {
+        Name = "cloud-cached", Location = ProviderLocation.Cloud, QualityScore = 0.9, CostPerCall = 0.01,
+        TypicalLatency = TimeSpan.FromMilliseconds(500), HandlesConfidentialData = false
+    };
+
+    var router = new ModelRouter(policy, freeze, auditLog, logger);
+    router.RegisterProvider(cloudProfile, new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-test", modelName: "claude-haiku-4-5-20251001"));
+
+    var result = await router.RouteAsync(ProcessRole.SessionAgent,
+        new ModelRequest { Prompt = "hi", Priority = RoutingPriority.Quality }, CancellationToken.None);
+
+    // Before this fix, ModelRouter rebuilt its returned ModelResponse from
+    // only Success/Output/ProviderUsed — every one of these real counts
+    // was silently discarded on the only path a real caller ever takes
+    // (direct provider access bypasses policy/security, so nothing real
+    // calls a provider except through this router).
+    var ok = result.Success && result.InputTokens == 15 && result.OutputTokens == 8
+        && result.CacheReadInputTokens == 900 && result.CacheCreationInputTokens == 0;
+
+    return (ok, ok ? "" :
+        $"result.Success={result.Success} result.InputTokens={result.InputTokens} result.OutputTokens={result.OutputTokens} " +
+        $"result.CacheReadInputTokens={result.CacheReadInputTokens} result.CacheCreationInputTokens={result.CacheCreationInputTokens}");
+}
+
+async Task<(bool, string)> TestModelRouterRecordsRealUsageWhenCollectorWired()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var (db, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, NewTempDir());
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-cached", ["complete"], RiskLevel.Medium, "test");
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-stub", ["complete"], RiskLevel.Low, "test");
+
+    // This cloud provider is eligible but deliberately NOT the one used —
+    // Cost priority picks the free local stub instead — so AvoidedCostUsd
+    // has something real and nonzero to reflect.
+    var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            """{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"unused"}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":15,"output_tokens":8}}""",
+            System.Text.Encoding.UTF8, "application/json")
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    var cloudProfile = new ModelProviderProfile
+    {
+        Name = "cloud-cached", Location = ProviderLocation.Cloud, QualityScore = 0.9, CostPerCall = 0.01,
+        TypicalLatency = TimeSpan.FromMilliseconds(500), HandlesConfidentialData = false
+    };
+
+    var tokenAnalytics = new TokenAnalyticsCollector();
+    var router = new ModelRouter(policy, freeze, auditLog, logger, tokenAnalytics: tokenAnalytics);
+    router.RegisterProvider(cloudProfile, new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-test", modelName: "claude-haiku-4-5-20251001"));
+    router.RegisterProvider(LocalStubProvider.Profile, new LocalStubProvider());
+
+    await router.RouteAsync(ProcessRole.SessionAgent,
+        new ModelRequest { Prompt = "hi", Priority = RoutingPriority.Cost }, CancellationToken.None);
+
+    var summary = tokenAnalytics.GetSummary();
+
+    // local-stub (free, no real token counts) wins on Cost: the event
+    // must be Estimated, not Exact — and AvoidedCostUsd must reflect the
+    // pricier eligible cloud-cached (0.01) that was passed up, not a
+    // hardcoded "premium tier" figure.
+    var ok = summary.TotalEvents == 1 && summary.EstimatedMeasurementCount == 1 && summary.ExactMeasurementCount == 0
+        && Math.Abs(summary.TotalCostUsd - 0.0) < 0.0001
+        && Math.Abs(summary.TotalAvoidedCostUsd - 0.01) < 0.0001
+        && summary.TotalCacheReadTokens == 0;
+
+    return (ok, ok ? "" : $"summary={System.Text.Json.JsonSerializer.Serialize(summary)}");
+}
+
+async Task<(bool, string)> TestModelRouterCostUsdReflectsRealPricingNotCostPerCall()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var (db, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, NewTempDir());
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-priced", ["complete"], RiskLevel.Medium, "test");
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-stub", ["complete"], RiskLevel.Low, "test");
+
+    var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            """{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":5000,"cache_creation_input_tokens":0}}""",
+            System.Text.Encoding.UTF8, "application/json")
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    // CostPerCall (0.01) is the routing-time heuristic — deliberately a
+    // different number from what Pricing would compute for this exact
+    // response, to prove CostUsd genuinely comes from Pricing and not
+    // from CostPerCall now that both exist on the same profile.
+    var cloudProfile = new ModelProviderProfile
+    {
+        Name = "cloud-priced", Location = ProviderLocation.Cloud, QualityScore = 0.9, CostPerCall = 0.01,
+        TypicalLatency = TimeSpan.FromMilliseconds(500), HandlesConfidentialData = false,
+        Pricing = new ModelPricing
+        {
+            InputUsdPerMillionTokens = 3.0, OutputUsdPerMillionTokens = 15.0, CacheReadUsdPerMillionTokens = 0.3,
+            SourceAndDate = "test fixture, not a real price"
+        }
+    };
+
+    var tokenAnalytics = new TokenAnalyticsCollector();
+    var router = new ModelRouter(policy, freeze, auditLog, logger, tokenAnalytics: tokenAnalytics);
+    router.RegisterProvider(cloudProfile, new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-test", modelName: "claude-haiku-4-5-20251001"));
+    router.RegisterProvider(LocalStubProvider.Profile, new LocalStubProvider());
+
+    // Quality priority picks cloud-priced (0.9) over local-stub (0.4).
+    await router.RouteAsync(ProcessRole.SessionAgent,
+        new ModelRequest { Prompt = "hi", Priority = RoutingPriority.Quality }, CancellationToken.None);
+
+    var summary = tokenAnalytics.GetSummary();
+
+    // Real cost from Pricing: 1000/1e6*3.0 + 200/1e6*15.0 + 5000/1e6*0.3 = 0.0075.
+    // CostPerCall (0.01) must NOT appear in CostUsd — it still drives
+    // AvoidedCostUsd only (local-stub's CostPerCall 0.0 was passed up).
+    var ok = summary.TotalEvents == 1 && summary.CostKnownCount == 1 && summary.CostUnknownCount == 0
+        && Math.Abs(summary.TotalCostUsd - 0.0075) < 0.0000001
+        && Math.Abs(summary.TotalCostUsd - 0.01) > 0.001 // genuinely different from CostPerCall
+        && Math.Abs(summary.TotalAvoidedCostUsd - 0.0) < 0.0001; // cloud-priced WAS the most expensive eligible one here
+
+    return (ok, ok ? "" : $"summary={System.Text.Json.JsonSerializer.Serialize(summary)}");
 }
 
 async Task<(bool, string)> TestModelRouterZeroCloudModeIsStructural()
@@ -2392,6 +2593,12 @@ async Task<(bool, string)> TestModelRouterZeroCloudModeIsStructural()
 
     var beforeFreeze = await router.RouteAsync(ProcessRole.SessionAgent,
         new ModelRequest { Prompt = "hello", Priority = RoutingPriority.Quality }, CancellationToken.None);
+    // Captured right here rather than asserted as a hardcoded number:
+    // Pass 4 made "provider_not_configured" non-circuit-counted (see
+    // TestModelRouterFailoverToLocalWhenCloudFails), so the exact value
+    // this holds is no longer the point — "unchanged across the freeze
+    // boundary" is.
+    var cloudCircuitBeforeFreeze = router.GetProviderCircuitStatus("cloud-premium");
 
     freeze.Freeze(FreezeCategory.Network, ProcessRole.Core, "zero-cloud mode test");
 
@@ -2404,11 +2611,11 @@ async Task<(bool, string)> TestModelRouterZeroCloudModeIsStructural()
 
     var ok = beforeFreeze.Success // sanity: cloud does get attempted (and fails over) when not frozen
         && afterFreeze.Success && afterFreeze.ProviderUsed == "local-stub"
-        && cloudCircuitAfterFreeze.ConsecutiveFailures == 1; // unchanged since before the freeze — never attempted again while frozen
+        && cloudCircuitAfterFreeze == cloudCircuitBeforeFreeze; // unchanged since before the freeze — never attempted again while frozen
 
     return (ok, ok ? "" :
         $"beforeFreeze.Success={beforeFreeze.Success} afterFreeze.Success={afterFreeze.Success} afterFreeze.ProviderUsed={afterFreeze.ProviderUsed} " +
-        $"cloudCircuitAfterFreeze.ConsecutiveFailures={cloudCircuitAfterFreeze.ConsecutiveFailures}");
+        $"cloudCircuitBeforeFreeze={cloudCircuitBeforeFreeze} cloudCircuitAfterFreeze={cloudCircuitAfterFreeze}");
 }
 
 async Task<(bool, string)> TestModelRouterConfidentialityExcludesProviders()
@@ -2736,6 +2943,45 @@ async Task<(bool, string)> TestAnthropicProviderParsesRealResponseShape()
         $"result.InputTokens={result.InputTokens} result.OutputTokens={result.OutputTokens}");
 }
 
+async Task<(bool, string)> TestAnthropicProviderParsesCacheTokens()
+{
+    // The real shape Anthropic returns when a request's system prompt
+    // actually hit its prompt cache: most of the input came from the
+    // cache, not the model itself.
+    const string cachedResponseShape = """
+        {"id":"msg_01CACHED","type":"message","role":"assistant","content":[{"type":"text","text":"Cached reply."}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":15,"output_tokens":8,"cache_read_input_tokens":940,"cache_creation_input_tokens":0}}
+        """;
+    var cachedHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(cachedResponseShape, System.Text.Encoding.UTF8, "application/json")
+    });
+    using var cachedHttpClient = new HttpClient(cachedHandler);
+    var cachedProvider = new AnthropicCloudProvider(cachedHttpClient, apiKey: "sk-ant-test-key-not-real", modelName: "claude-haiku-4-5-20251001");
+    var cachedResult = await cachedProvider.CompleteAsync(
+        new ModelRequest { Prompt = "hi there", StableSystemPrompt = "You are AUREN." }, CancellationToken.None);
+
+    // An ordinary response with no cache fields at all must leave them
+    // null — not silently coerced to zero, which would be
+    // indistinguishable from "the cache was used and read zero tokens".
+    const string uncachedResponseShape = """
+        {"id":"msg_01PLAIN","type":"message","role":"assistant","content":[{"type":"text","text":"Plain reply."}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":12,"output_tokens":8}}
+        """;
+    var uncachedHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(uncachedResponseShape, System.Text.Encoding.UTF8, "application/json")
+    });
+    using var uncachedHttpClient = new HttpClient(uncachedHandler);
+    var uncachedProvider = new AnthropicCloudProvider(uncachedHttpClient, apiKey: "sk-ant-test-key-not-real", modelName: "claude-haiku-4-5-20251001");
+    var uncachedResult = await uncachedProvider.CompleteAsync(new ModelRequest { Prompt = "hi there" }, CancellationToken.None);
+
+    var ok = cachedResult.Success && cachedResult.CacheReadInputTokens == 940 && cachedResult.CacheCreationInputTokens == 0
+        && uncachedResult.Success && uncachedResult.CacheReadInputTokens is null && uncachedResult.CacheCreationInputTokens is null;
+
+    return (ok, ok ? "" :
+        $"cachedResult.Success={cachedResult.Success} cachedResult.CacheReadInputTokens={cachedResult.CacheReadInputTokens} cachedResult.CacheCreationInputTokens={cachedResult.CacheCreationInputTokens} " +
+        $"uncachedResult.Success={uncachedResult.Success} uncachedResult.CacheReadInputTokens={uncachedResult.CacheReadInputTokens} uncachedResult.CacheCreationInputTokens={uncachedResult.CacheCreationInputTokens}");
+}
+
 async Task<(bool, string)> TestAnthropicProviderHandlesApiError()
 {
     // The exact shape Anthropic's real API returns for an auth failure.
@@ -2793,8 +3039,8 @@ async Task<(bool, string)> TestOllamaProviderReportsUnreachableClearly()
 (bool, string) TestTokenAnalyticsNominalAggregation()
 {
     var collector = new TokenAnalyticsCollector();
-    collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "cloud-premium", InputTokens = 100, OutputTokens = 50, MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.02, AvoidedCostUsd = 0 });
-    collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "local-ollama", InputTokens = 80, OutputTokens = 40, MeasurementKind = TokenMeasurementKind.Estimated, CostUsd = 0, AvoidedCostUsd = 0.02 });
+    collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "cloud-premium", InputTokens = 100, OutputTokens = 50, MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.02, CostStatus = CostCalculationStatus.Known, AvoidedCostUsd = 0 });
+    collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "local-ollama", InputTokens = 80, OutputTokens = 40, MeasurementKind = TokenMeasurementKind.Estimated, CostUsd = 0, CostStatus = CostCalculationStatus.Known, AvoidedCostUsd = 0.02 });
 
     var summary = collector.GetSummary();
 
@@ -2808,11 +3054,174 @@ async Task<(bool, string)> TestOllamaProviderReportsUnreachableClearly()
     return (ok, ok ? "" : $"summary={System.Text.Json.JsonSerializer.Serialize(summary)}");
 }
 
+(bool, string) TestTokenAnalyticsTracksRealCacheTokens()
+{
+    var collector = new TokenAnalyticsCollector();
+    // A cached call: most of its input came from Anthropic's prompt
+    // cache, not the model itself.
+    collector.Record(new TokenUsageEvent
+    {
+        TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "cloud-premium", InputTokens = 20, OutputTokens = 50,
+        MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.01, CostStatus = CostCalculationStatus.Known, AvoidedCostUsd = 0,
+        CacheReadInputTokens = 900, CacheCreationInputTokens = 0
+    });
+    // A provider that doesn't report caching at all — must contribute
+    // zero, not an estimate or a copy of its input tokens.
+    collector.Record(new TokenUsageEvent
+    {
+        TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "local-ollama", InputTokens = 80, OutputTokens = 40,
+        MeasurementKind = TokenMeasurementKind.Estimated, CostUsd = 0, CostStatus = CostCalculationStatus.Known, AvoidedCostUsd = 0.02
+    });
+
+    var summary = collector.GetSummary();
+
+    var ok = summary.TotalCacheReadTokens == 900 && summary.TotalCacheCreationTokens == 0
+        && summary.TotalInputTokens == 100; // cache tokens tracked separately, never folded into the ordinary input count
+
+    return (ok, ok ? "" : $"summary={System.Text.Json.JsonSerializer.Serialize(summary)}");
+}
+
+// ---- TokenCostCalculator tests (token-optimization audit B-9, Pass 4) ----
+// All ModelPricing figures below are explicitly test fixtures — the
+// SourceAndDate string says so — never a real market price.
+
+(bool, string) TestTokenCostCalculatorKnownInputAndOutput()
+{
+    var pricing = new ModelPricing
+    {
+        InputUsdPerMillionTokens = 3.0, OutputUsdPerMillionTokens = 15.0,
+        SourceAndDate = "test fixture, not a real price"
+    };
+
+    var result = TokenCostCalculator.Calculate(pricing, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 0, cacheCreationTokens: 0);
+
+    // 1000/1e6 * 3.0 + 200/1e6 * 15.0 = 0.003 + 0.003 = 0.006
+    var ok = result.Status == CostCalculationStatus.Known
+        && Math.Abs(result.EstimatedCostUsd - 0.006) < 0.0000001
+        && result.UnpricedBuckets.Count == 0;
+
+    return (ok, ok ? "" : $"result.Status={result.Status} result.EstimatedCostUsd={result.EstimatedCostUsd} unpriced=[{string.Join(",", result.UnpricedBuckets)}]");
+}
+
+(bool, string) TestTokenCostCalculatorCacheReadIsPricedSeparatelyFromInput()
+{
+    var pricing = new ModelPricing
+    {
+        InputUsdPerMillionTokens = 3.0, OutputUsdPerMillionTokens = 15.0,
+        CacheReadUsdPerMillionTokens = 0.3, // Anthropic-style: cache reads priced well below input
+        SourceAndDate = "test fixture, not a real price"
+    };
+
+    var result = TokenCostCalculator.Calculate(pricing, inputTokens: 1000, outputTokens: 0, cacheReadTokens: 5000, cacheCreationTokens: 0);
+
+    // Correct (separate rates): 1000/1e6*3.0 + 5000/1e6*0.3 = 0.003 + 0.0015 = 0.0045
+    // Wrong (double-counted as if all 6000 tokens were plain input):
+    // 6000/1e6*3.0 = 0.018 — asserting against this proves the two buckets
+    // are genuinely priced independently, not summed before pricing.
+    var naiveDoubleCountedWrongAnswer = 6000 / 1_000_000.0 * 3.0;
+    var ok = result.Status == CostCalculationStatus.Known
+        && Math.Abs(result.EstimatedCostUsd - 0.0045) < 0.0000001
+        && Math.Abs(result.EstimatedCostUsd - naiveDoubleCountedWrongAnswer) > 0.001;
+
+    return (ok, ok ? "" : $"result.EstimatedCostUsd={result.EstimatedCostUsd} naiveWrongAnswer={naiveDoubleCountedWrongAnswer}");
+}
+
+(bool, string) TestTokenCostCalculatorCacheCreationIsPricedSeparately()
+{
+    var pricing = new ModelPricing
+    {
+        InputUsdPerMillionTokens = 3.0, OutputUsdPerMillionTokens = 15.0,
+        CacheCreationUsdPerMillionTokens = 3.75, // Anthropic-style: cache writes priced above input
+        SourceAndDate = "test fixture, not a real price"
+    };
+
+    var result = TokenCostCalculator.Calculate(pricing, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 2000);
+
+    // 2000/1e6 * 3.75 = 0.0075
+    var ok = result.Status == CostCalculationStatus.Known && Math.Abs(result.EstimatedCostUsd - 0.0075) < 0.0000001;
+    return (ok, ok ? "" : $"result.EstimatedCostUsd={result.EstimatedCostUsd} result.Status={result.Status}");
+}
+
+(bool, string) TestTokenCostCalculatorMissingPricingIsUnknownNotZeroCost()
+{
+    var result = TokenCostCalculator.Calculate(pricing: null, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 0, cacheCreationTokens: 0);
+
+    // 0.0 is the RIGHT number here, but only because the status says
+    // Unknown — a consumer reading EstimatedCostUsd alone, without
+    // Status, would wrongly conclude this call was free.
+    var ok = result.Status == CostCalculationStatus.Unknown && result.EstimatedCostUsd == 0
+        && result.UnpricedBuckets.Contains("input") && result.UnpricedBuckets.Contains("output")
+        && !result.UnpricedBuckets.Contains("cache_read") && !result.UnpricedBuckets.Contains("cache_creation"); // zero buckets aren't "unpriced", they're irrelevant
+
+    return (ok, ok ? "" : $"result.Status={result.Status} result.EstimatedCostUsd={result.EstimatedCostUsd} unpriced=[{string.Join(",", result.UnpricedBuckets)}]");
+}
+
+(bool, string) TestTokenCostCalculatorPartiallyKnownWhenCacheRateMissing()
+{
+    // Input/output priced; no cache rate configured at all — a provider
+    // whose cache pricing hasn't been entered yet, not one that doesn't
+    // support caching (that distinction is the caller's to know; this
+    // calculator can only react to whether a rate happens to be null).
+    var pricing = new ModelPricing
+    {
+        InputUsdPerMillionTokens = 3.0, OutputUsdPerMillionTokens = 15.0,
+        SourceAndDate = "test fixture, not a real price"
+    };
+
+    var result = TokenCostCalculator.Calculate(pricing, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 5000, cacheCreationTokens: 500);
+
+    // Only the priceable buckets are included: 1000/1e6*3.0 + 200/1e6*15.0 = 0.006.
+    // The 5000 cache-read and 500 cache-creation tokens contribute nothing
+    // — not zero-cost, UNPRICED — and must be named, not silently dropped.
+    var ok = result.Status == CostCalculationStatus.PartiallyKnown
+        && Math.Abs(result.EstimatedCostUsd - 0.006) < 0.0000001
+        && result.UnpricedBuckets.Contains("cache_read") && result.UnpricedBuckets.Contains("cache_creation")
+        && !result.UnpricedBuckets.Contains("input") && !result.UnpricedBuckets.Contains("output");
+
+    return (ok, ok ? "" : $"result.Status={result.Status} result.EstimatedCostUsd={result.EstimatedCostUsd} unpriced=[{string.Join(",", result.UnpricedBuckets)}]");
+}
+
+(bool, string) TestTokenCostCalculatorZeroTokensWithPricingIsKnownZeroCost()
+{
+    var pricing = new ModelPricing
+    {
+        InputUsdPerMillionTokens = 3.0, OutputUsdPerMillionTokens = 15.0,
+        CacheReadUsdPerMillionTokens = 0.3, CacheCreationUsdPerMillionTokens = 3.75,
+        SourceAndDate = "test fixture, not a real price"
+    };
+
+    var result = TokenCostCalculator.Calculate(pricing, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0);
+
+    // Both this test and TestTokenCostCalculatorMissingPricingIsUnknownNotZeroCost
+    // can produce EstimatedCostUsd == 0 — the Status is what distinguishes
+    // "genuinely zero, confirmed" from "we have no idea".
+    var ok = result.Status == CostCalculationStatus.Known && result.EstimatedCostUsd == 0 && result.UnpricedBuckets.Count == 0;
+    return (ok, ok ? "" : $"result.Status={result.Status} result.EstimatedCostUsd={result.EstimatedCostUsd}");
+}
+
+(bool, string) TestTokenCostCalculatorNeverDoubleCountsAcrossBuckets()
+{
+    var pricing = new ModelPricing
+    {
+        InputUsdPerMillionTokens = 10.0, OutputUsdPerMillionTokens = 10.0,
+        CacheReadUsdPerMillionTokens = 1.0, CacheCreationUsdPerMillionTokens = 12.5,
+        SourceAndDate = "test fixture, not a real price"
+    };
+
+    var result = TokenCostCalculator.Calculate(pricing, inputTokens: 100_000, outputTokens: 50_000, cacheReadTokens: 200_000, cacheCreationTokens: 10_000);
+
+    // Each bucket at its own rate, summed once:
+    // 100000/1e6*10 + 50000/1e6*10 + 200000/1e6*1 + 10000/1e6*12.5
+    // = 1.0 + 0.5 + 0.2 + 0.125 = 1.825
+    var ok = result.Status == CostCalculationStatus.Known && Math.Abs(result.EstimatedCostUsd - 1.825) < 0.0000001;
+    return (ok, ok ? "" : $"result.EstimatedCostUsd={result.EstimatedCostUsd}");
+}
+
 (bool, string) TestTokenAnalyticsProgressiveAggregationBoundsMemory()
 {
     var collector = new TokenAnalyticsCollector(maxRawEvents: 5);
     for (var i = 0; i < 20; i++)
-        collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "test-provider", InputTokens = 10, OutputTokens = 5, MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.001, AvoidedCostUsd = 0 });
+        collector.Record(new TokenUsageEvent { TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "test-provider", InputTokens = 10, OutputTokens = 5, MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.001, CostStatus = CostCalculationStatus.Known, AvoidedCostUsd = 0 });
 
     var summary = collector.GetSummary();
 
@@ -2958,6 +3367,72 @@ async Task<(bool, string)> TestSummarizerHierarchicalSecondPass()
     // 2 chunk-summary calls + 1 final condensing call = 3 real calls total.
     var ok = callCount == 3 && result.Summary == "FINAL_CONDENSED_SUMMARY" && result.WasSummarized;
     return (ok, ok ? "" : $"callCount={callCount} result.Summary={result.Summary} result.WasSummarized={result.WasSummarized}");
+}
+
+async Task<(bool, string)> TestSummarizerSplitsStableInstructionForCaching()
+{
+    const string content = "A very long piece of text that needs to be condensed for context budget reasons.";
+    var fakeHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            """{"id":"msg_01","type":"message","role":"assistant","content":[{"type":"text","text":"A short summary."}],"model":"claude-haiku-4-5-20251001","stop_reason":"end_turn","usage":{"input_tokens":50,"output_tokens":5}}""",
+            System.Text.Encoding.UTF8, "application/json")
+    });
+    using var httpClient = new HttpClient(fakeHandler);
+    var provider = new AnthropicCloudProvider(httpClient, apiKey: "sk-ant-test-key-not-real", modelName: "claude-haiku-4-5-20251001");
+    var summarizer = new HierarchicalSummarizer(provider);
+
+    var result = await summarizer.SummarizeAsync(content, targetTokens: 20, CancellationToken.None);
+
+    using var body = System.Text.Json.JsonDocument.Parse(fakeHandler.LastRequestBody!);
+    var systemText = body.RootElement.GetProperty("system")[0].GetProperty("text").GetString();
+    var systemIsCacheable = body.RootElement.GetProperty("system")[0].GetProperty("cache_control").GetProperty("type").GetString() == "ephemeral";
+    var userMessageContent = body.RootElement.GetProperty("messages")[0].GetProperty("content").GetString();
+
+    // The instruction (mentioning the target length, "80" = 20 tokens *
+    // 4 chars/token) must live in the cacheable system block; the raw
+    // content must be the ENTIRE user message, not re-prefixed with the
+    // instruction — otherwise every call's "prompt" differs and nothing
+    // is actually cacheable across repeat calls with the same target.
+    var ok = result.WasSummarized && result.Summary == "A short summary."
+        && (systemText?.Contains("80") ?? false) && systemIsCacheable
+        && userMessageContent == content;
+
+    return (ok, ok ? "" :
+        $"result.WasSummarized={result.WasSummarized} systemText={systemText} systemIsCacheable={systemIsCacheable} userMessageContent={userMessageContent}");
+}
+
+async Task<(bool, string)> TestSummarizerInstructionReachesOllamaAndLocalStubWhenSplit()
+{
+    const string content = "Some content to summarize.";
+
+    var ollamaHandler = new FakeHttpMessageHandler(_ => new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+    {
+        Content = new StringContent(
+            """{"model":"llama3","created_at":"2026-01-01T00:00:00Z","response":"ok","done":true}""",
+            System.Text.Encoding.UTF8, "application/json")
+    });
+    using var ollamaHttpClient = new HttpClient(ollamaHandler);
+    var ollamaSummarizer = new HierarchicalSummarizer(new OllamaProvider(ollamaHttpClient, "llama3"));
+    await ollamaSummarizer.SummarizeAsync(content, targetTokens: 20, CancellationToken.None);
+
+    using var ollamaBody = System.Text.Json.JsonDocument.Parse(ollamaHandler.LastRequestBody!);
+    var ollamaPrompt = ollamaBody.RootElement.GetProperty("prompt").GetString() ?? "";
+    // Regression guard: splitting the instruction out as StableSystemPrompt
+    // must not silently drop it for a provider with no system-prompt
+    // concept — Ollama has to still receive it, just reassembled.
+    var ollamaOk = ollamaPrompt.Contains("Summarize the following text") && ollamaPrompt.Contains(content);
+
+    var stubSummarizer = new HierarchicalSummarizer(new LocalStubProvider());
+    // Below the stub's own fixed response size, so SummarizeAsync's
+    // threshold logic isn't in play here — this exercises the provider
+    // directly through the summarizer, same as above, just confirming it
+    // never throws and still reports a non-trivial acknowledged length.
+    var stubResult = await stubSummarizer.SummarizeAsync(content, targetTokens: 20, CancellationToken.None);
+    var stubOk = stubResult.WasSummarized && (stubResult.Summary?.Contains("-character prompt") ?? false);
+
+    var ok = ollamaOk && stubOk;
+    return (ok, ok ? "" : $"ollamaPrompt={ollamaPrompt} stubResult.Summary={stubResult.Summary}");
 }
 
 // ---- ToolResultCompressor, ContextTierClassifier, budget/cache tests (056/058/059/060/061) ----

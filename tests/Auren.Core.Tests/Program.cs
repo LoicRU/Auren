@@ -54,6 +54,10 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("file tool security: a model-proposed path-traversal write is denied by FileScopePolicy despite full tool-invoke authorization", passed, detail));
 }
 {
+    var (passed, detail) = await TestFileToolCapsLargeReadDeterministically();
+    results.Add(("file tool token optimization: read_file caps a large file's returned content deterministically instead of returning it unbounded", passed, detail));
+}
+{
     var (passed, detail) = TestUnifiedSearchNominalAcrossSources();
     results.Add(("unified search nominal: results from files, short-term, and episodic memory are correctly tagged, ranked, and returned together", passed, detail));
 }
@@ -68,6 +72,14 @@ var results = new List<(string Name, bool Passed, string Detail)>();
 {
     var (passed, detail) = await TestContextBuilderProgressiveStopsWhenBudgetFilled();
     results.Add(("context builder progressive retrieval (056): starts narrow, only widens the search when the budget genuinely isn't filled yet", passed, detail));
+}
+{
+    var (passed, detail) = await TestContextBuilderSkipsSummarizationWhenContentAlreadyFitsBudget();
+    results.Add(("context builder token optimization (Pass 5): zero summarization calls are made when the raw, unsummarized content already fits the memory budget as-is", passed, detail));
+}
+{
+    var (passed, detail) = await TestContextBuilderStillSummarizesWhenContentGenuinelyExceedsBudget();
+    results.Add(("context builder token optimization (Pass 5) regression guard: summarization still happens, and is still measured, when the content genuinely doesn't fit the budget", passed, detail));
 }
 {
     var (passed, detail) = TestObservabilityRedaction();
@@ -438,6 +450,64 @@ async Task<(bool, string)> TestFileToolNominalWriteAndRead()
         $"writeResult.Success={writeResult.Success} fileExists={File.Exists(targetPath)} readResult.Success={readResult.Success} readResult.ResultJson={readResult.ResultJson}");
 }
 
+async Task<(bool, string)> TestFileToolCapsLargeReadDeterministically()
+{
+    var stateDir = Path.Combine(Path.GetTempPath(), $"auren-filetool-cap-test-{Guid.NewGuid():N}");
+    var workspaceRoot = Path.Combine(stateDir, "workspace");
+    Directory.CreateDirectory(workspaceRoot);
+
+    var policyLogger = new StructuredLogger(ProcessRole.Core);
+    var policyDb = new SqliteDatabase(Path.Combine(stateDir, "policy.db"));
+    CoreMigrations.ApplyAll(policyDb, policyLogger);
+    var killSwitch = new KillSwitch(policyDb, policyLogger);
+    var emergencyFreeze = new EmergencyFreeze(policyDb, policyLogger);
+    var policy = new PolicyEngine(policyDb, policyLogger, killSwitch, emergencyFreeze);
+    policy.GrantPermanent(ProcessRole.Tools, "tool:write_file", ["invoke"], RiskLevel.High, "test");
+    policy.GrantPermanent(ProcessRole.Tools, "tool:read_file", ["invoke"], RiskLevel.Medium, "test");
+    policy.GrantPermanent(ProcessRole.Tools, $"file:{workspaceRoot}*", ["read", "write"], RiskLevel.High, "test");
+
+    var auditLog = new AuditLog(Path.Combine(stateDir, "audit.jsonl"), policyLogger);
+    var bus = new EventBus();
+    await using var supervisor = new ProcessSupervisor(
+        new Dictionary<ProcessRole, string> { [ProcessRole.Tools] = ChildExe("Auren.Tools") },
+        bus, policy, auditLog, killSwitch, Path.Combine(stateDir, "state.json"));
+
+    var scopePolicy = new FileScopePolicy([workspaceRoot], []);
+    var filesDb = new SqliteDatabase(Path.Combine(stateDir, "files.db"));
+    FileMigrations.ApplyAll(filesDb, policyLogger);
+    var fileGateway = new FileGateway(scopePolicy, filesDb, policy, auditLog, policyLogger,
+        Path.Combine(stateDir, "versions"), Path.Combine(stateDir, "trash"));
+
+    var registry = new ToolRegistry();
+    var toolCaller = new ToolCaller(registry, supervisor, policy, auditLog, policyLogger);
+    const int cap = 100; // tiny cap, purely to exercise the truncation path without writing a huge fixture file
+    FileTools.RegisterAll(registry, toolCaller, fileGateway, maxReadChars: cap);
+
+    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+    var smallPath = Path.Combine(workspaceRoot, "small.txt");
+    var largePath = Path.Combine(workspaceRoot, "large.txt");
+    var smallContent = "well under the cap";
+    var largeContent = new string('x', cap * 5);
+
+    await toolCaller.CallAsync("write_file", $$"""{"path":"{{smallPath.Replace("\\", "\\\\")}}","content":"{{smallContent}}"}""", ProcessRole.Tools, cts.Token);
+    await toolCaller.CallAsync("write_file", $$"""{"path":"{{largePath.Replace("\\", "\\\\")}}","content":"{{largeContent}}"}""", ProcessRole.Tools, cts.Token);
+
+    var smallRead = await toolCaller.CallAsync("read_file", $$"""{"path":"{{smallPath.Replace("\\", "\\\\")}}"}""", ProcessRole.Tools, cts.Token);
+    var largeRead = await toolCaller.CallAsync("read_file", $$"""{"path":"{{largePath.Replace("\\", "\\\\")}}"}""", ProcessRole.Tools, cts.Token);
+
+    var smallDecoded = smallRead.Success ? System.Text.Json.JsonSerializer.Deserialize<string>(smallRead.ResultJson!) : null;
+    var largeDecoded = largeRead.Success ? System.Text.Json.JsonSerializer.Deserialize<string>(largeRead.ResultJson!) : null;
+
+    var ok = smallRead.Success && smallDecoded == smallContent // below the cap: returned byte-for-byte, no marker added
+        && largeRead.Success && largeDecoded is not null
+        && largeDecoded.StartsWith(new string('x', cap)) // the kept portion is a genuine prefix of the real content
+        && largeDecoded.Contains("truncated") && largeDecoded.Contains(cap.ToString()) && largeDecoded.Contains(largeContent.Length.ToString())
+        && File.ReadAllText(largePath).Length == largeContent.Length; // the file on disk was never touched by capping the returned copy
+
+    return (ok, ok ? "" :
+        $"smallRead.Success={smallRead.Success} smallDecoded.Length={smallDecoded?.Length} largeRead.Success={largeRead.Success} largeDecoded.Length={largeDecoded?.Length}");
+}
+
 async Task<(bool, string)> TestFileToolRejectsPathTraversalProposal()
 {
     var stateDir = Path.Combine(Path.GetTempPath(), $"auren-filetool-security-test-{Guid.NewGuid():N}");
@@ -638,4 +708,86 @@ async Task<(bool, string)> TestContextBuilderProgressiveStopsWhenBudgetFilled()
 
     var ok = result.Plan.TotalUsedTokens > 0 && result.Plan.TotalUsedTokens <= result.Plan.TotalBudgetTokens;
     return (ok, ok ? "" : $"TotalUsedTokens={result.Plan.TotalUsedTokens} TotalBudgetTokens={result.Plan.TotalBudgetTokens}");
+}
+
+async Task<(bool, string)> TestContextBuilderSkipsSummarizationWhenContentAlreadyFitsBudget()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var (search, shortTermStore, episodicStore, fileRoot, _) = NewUnifiedSearchStack();
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    File.WriteAllText(Path.Combine(fileRoot, "notes.txt"), "The launch date for the new product is confirmed for next quarter.");
+    shortTermStore.Write(ProcessRole.Tools, "unified-search-scope", "User asked about the product launch timeline in today's call.", "conversation", 0.8, MemorySensitivity.Low, correlationId);
+    episodicStore.Record(ProcessRole.Tools, "unified-search-scope", "Team confirmed the product launch date in the planning meeting.", "meeting-notes", 0.9, MemorySensitivity.Low, DateTimeOffset.UtcNow, correlationId);
+
+    var counting = new CountingProvider(new LocalStubProvider());
+    var summarizer = new HierarchicalSummarizer(counting);
+    var contextBuilder = new ContextBuilder(search, summarizer, logger);
+
+    var request = new ContextBuildRequest
+    {
+        Query = "launch", SystemPrompt = "You are AUREN.", FileRoot = fileRoot, MemoryScope = "unified-search-scope",
+        HistoryTurns = ["User: any updates?", "Assistant: checking now."], ToolDescriptions = ["read_file: reads a file"],
+        TotalBudgetTokens = 4000,
+        // Deliberately tiny — every block here exceeds 10 tokens, so the
+        // OLD per-block-only logic would have summarized every single
+        // one. The fix is specifically that a generous overall budget
+        // (4000 tokens) makes that unnecessary regardless of this value.
+        SummarizeAboveTokens = 10
+    };
+
+    var result = await contextBuilder.BuildAsync(ProcessRole.Tools, request, correlationId, CancellationToken.None);
+
+    var ok = result.BlocksSummarized == 0 && counting.CallCount == 0
+        && result.Plan.TotalUsedTokens > 0 && result.Plan.TotalUsedTokens <= result.Plan.TotalBudgetTokens;
+
+    return (ok, ok ? "" :
+        $"result.BlocksSummarized={result.BlocksSummarized} counting.CallCount={counting.CallCount} " +
+        $"result.Plan.TotalUsedTokens={result.Plan.TotalUsedTokens}");
+}
+
+async Task<(bool, string)> TestContextBuilderStillSummarizesWhenContentGenuinelyExceedsBudget()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var (search, shortTermStore, _, fileRoot, _) = NewUnifiedSearchStack();
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    shortTermStore.Write(ProcessRole.Tools, "unified-search-scope",
+        "User asked about the product launch timeline in today's call.", "conversation", 0.8, MemorySensitivity.Low, correlationId);
+
+    var counting = new CountingProvider(new LocalStubProvider());
+    var summarizer = new HierarchicalSummarizer(counting);
+    var contextBuilder = new ContextBuilder(search, summarizer, logger);
+
+    var request = new ContextBuildRequest
+    {
+        Query = "launch", SystemPrompt = "You are AUREN.", FileRoot = fileRoot, MemoryScope = "unified-search-scope",
+        HistoryTurns = [], ToolDescriptions = [],
+        // A genuinely tiny budget: at this project's own allocation
+        // formula (ContextBudgetBuilder), the memory share left after
+        // output reserve and system prompt is only a few tokens here —
+        // too small for even a short real snippet to fit raw, regardless
+        // of SummarizeAboveTokens. This is the regression guard for the
+        // Pass 5 fast path: it must NOT skip summarization when the
+        // content genuinely doesn't fit.
+        TotalBudgetTokens = 20, OutputReserveTokens = 2, SummarizeAboveTokens = 1
+    };
+
+    var result = await contextBuilder.BuildAsync(ProcessRole.Tools, request, correlationId, CancellationToken.None);
+
+    var ok = result.BlocksSummarized > 0 && counting.CallCount > 0;
+    return (ok, ok ? "" : $"result.BlocksSummarized={result.BlocksSummarized} counting.CallCount={counting.CallCount}");
+}
+
+/// <summary>Wraps any IModelProvider to count real calls — used here to
+/// PROVE zero (or nonzero) summarization calls happen, rather than
+/// inferring it from BlocksSummarized alone.</summary>
+sealed class CountingProvider(IModelProvider inner) : IModelProvider
+{
+    public int CallCount { get; private set; }
+    public Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken ct)
+    {
+        CallCount++;
+        return inner.CompleteAsync(request, ct);
+    }
 }
