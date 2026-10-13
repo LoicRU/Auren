@@ -69,10 +69,10 @@ par défaut.
 ## Commandes de validation (une seule suffit presque toujours)
 
 - **`dotnet run --project tools/Auren.AcceptanceRunner`** — build la
-  solution entière PUIS lance les 7 projets de test d'un coup, affiche
+  solution entière PUIS lance les 8 projets de test d'un coup, affiche
   un verdict "Definition of Done: PASS/FAIL" et écrit
   `acceptance-report.json`. C'est la commande à utiliser par défaut —
-  un seul appel d'outil au lieu de 8 (`dotnet build` + 7×
+  un seul appel d'outil au lieu de 9 (`dotnet build` + 8×
   `dotnet run --project tests/<Nom>`). À cause du test pré-existant
   ci-dessus, `Auren.Contracts.Tests` y apparaît en FAIL (0/0, exit 134)
   sauf si tu as temporairement commenté ce test avant de lancer — c'est
