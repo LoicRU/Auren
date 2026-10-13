@@ -1,3 +1,4 @@
+using Auren.Contracts.Context;
 using Auren.Contracts.Sqlite;
 
 namespace Auren.Contracts.ModelRouting;
@@ -31,15 +32,18 @@ public sealed class ModelRouter
     private readonly StructuredLogger _logger;
     private readonly TimeSpan _localProviderTimeout;
     private readonly TimeSpan _cloudProviderTimeout;
+    private readonly TokenAnalyticsCollector? _tokenAnalytics;
 
     public ModelRouter(PolicyEngine policy, EmergencyFreeze freeze, AuditLog auditLog, StructuredLogger logger,
         int circuitFailureThreshold = 3, TimeSpan? circuitOpenDuration = null,
-        TimeSpan? localProviderTimeout = null, TimeSpan? cloudProviderTimeout = null)
+        TimeSpan? localProviderTimeout = null, TimeSpan? cloudProviderTimeout = null,
+        TokenAnalyticsCollector? tokenAnalytics = null)
     {
         _policy = policy;
         _freeze = freeze;
         _auditLog = auditLog;
         _logger = logger;
+        _tokenAnalytics = tokenAnalytics;
         _circuitBreaker = new CircuitBreaker(circuitFailureThreshold, circuitOpenDuration ?? TimeSpan.FromSeconds(30));
         _resilientExecutor = new ResilientExecutor(_circuitBreaker, logger);
         // Local providers (a real model actually running on this machine)
@@ -114,11 +118,26 @@ public sealed class ModelRouter
             // still not answering after 30s is unusual and worth failing
             // fast on; a local one under real system load isn't.
             var perAttemptTimeout = profile.Location == ProviderLocation.Local ? _localProviderTimeout : _cloudProviderTimeout;
+            // Token-optimization audit finding B-7: CommandResultPayload
+            // (the executor's own return type, shared with every other
+            // IPC-shaped action in this codebase) has no room for token
+            // counts — so the real ModelResponse is captured here, outside
+            // that payload, instead of being silently dropped. Before this
+            // fix, a provider's real InputTokens/OutputTokens/cache counts
+            // were computed correctly (AnthropicCloudProvider) but never
+            // reached any caller going through the router — which is
+            // every real caller, since direct provider access bypasses
+            // policy/security. lastProviderResponse always ends up holding
+            // the attempt that actually produced `result`: ResilientExecutor
+            // returns on the first successful attempt, and this lambda
+            // runs exactly once per attempt.
+            ModelResponse? lastProviderResponse = null;
             var result = await _resilientExecutor.ExecuteAsync(
                 resource, maxAttempts: 2, perAttemptTimeout, TimeSpan.FromMilliseconds(200),
                 async innerCt =>
                 {
                     var response = await provider.CompleteAsync(request, innerCt);
+                    lastProviderResponse = response;
                     return new CommandResultPayload { Success = response.Success, Error = response.Error, ResultJson = response.Output };
                 },
                 ct, correlationId);
@@ -127,7 +146,15 @@ public sealed class ModelRouter
             {
                 _logger.Info($"Model routing: completed via '{profile.Name}' (priority={request.Priority}).", correlationId);
                 _auditLog.AppendActionReceipt(correlationId, caller, resource, "complete", true, $"provider={profile.Name}");
-                return new ModelResponse { Success = true, Output = result.ResultJson, ProviderUsed = profile.Name };
+                RecordTokenUsage(profile, eligible, request, lastProviderResponse!);
+                return new ModelResponse
+                {
+                    Success = true, Output = result.ResultJson, ProviderUsed = profile.Name,
+                    Duration = lastProviderResponse!.Duration,
+                    InputTokens = lastProviderResponse.InputTokens, OutputTokens = lastProviderResponse.OutputTokens,
+                    CacheReadInputTokens = lastProviderResponse.CacheReadInputTokens,
+                    CacheCreationInputTokens = lastProviderResponse.CacheCreationInputTokens
+                };
             }
 
             _logger.Warn($"Model routing: provider '{profile.Name}' failed ({result.Error}); failing over to next candidate.", correlationId);
@@ -136,6 +163,67 @@ public sealed class ModelRouter
         _logger.Error("Model routing: every eligible provider failed. Degraded state — no completion available.", correlationId);
         _auditLog.AppendActionReceipt(correlationId, caller, "model:*", "complete", false, "all_providers_failed");
         return new ModelResponse { Success = false, Error = "all_providers_failed" };
+    }
+
+    /// <summary>Token-optimization audit finding B-7 (instrumentation,
+    /// not an economy by itself): the one place that has everything
+    /// needed to fill in a real <see cref="TokenUsageEvent"/> — the
+    /// provider's own reported counts when it has them, this project's
+    /// own deterministic estimate when it doesn't (never blended, never
+    /// labeled Exact when any part was guessed), and the cost-avoided
+    /// figure capability 062 wants, computed from the real
+    /// <see cref="ModelProviderProfile.CostPerCall"/> values already in
+    /// play for THIS ranking — not a number invented after the fact.
+    /// No-ops if the caller didn't wire a collector in.</summary>
+    private void RecordTokenUsage(
+        ModelProviderProfile profile,
+        List<(ModelProviderProfile Profile, IModelProvider Provider)> eligible,
+        ModelRequest request, ModelResponse response)
+    {
+        if (_tokenAnalytics is null) return;
+
+        var inputExact = response.InputTokens.HasValue;
+        var outputExact = response.OutputTokens.HasValue;
+        var inputTokens = response.InputTokens ?? TokenEstimator.EstimateTokens((request.StableSystemPrompt ?? "") + request.Prompt);
+        var outputTokens = response.OutputTokens ?? TokenEstimator.EstimateTokens(response.Output ?? "");
+
+        // The most expensive eligible candidate at the moment this call
+        // was ranked is the cost this call would have paid had routing
+        // not chosen a cheaper one — the honest reference point, not an
+        // assumed "premium" tier that might not even have been eligible.
+        var mostExpensiveEligible = eligible.Max(p => p.Profile.CostPerCall);
+        var avoidedCost = Math.Max(0, mostExpensiveEligible - profile.CostPerCall);
+
+        // Token-optimization audit, Pass 4 (fix for B-9): the real,
+        // token-type-aware cost, computed from this profile's optional
+        // Pricing and the ACTUAL token counts of THIS call — null
+        // Pricing (no tariff configured for this provider/model) yields
+        // Unknown, not a silent 0-looks-like-free. AvoidedCostUsd above
+        // stays on CostPerCall deliberately: it answers "what would
+        // routing to the costliest eligible alternative have cost",
+        // which has no real token counts to price (that call never
+        // happened) — a different question from "what did THIS call
+        // really cost", which costResult answers.
+        var costResult = TokenCostCalculator.Calculate(
+            profile.Pricing, inputTokens, outputTokens,
+            response.CacheReadInputTokens ?? 0, response.CacheCreationInputTokens ?? 0);
+
+        _tokenAnalytics.Record(new TokenUsageEvent
+        {
+            TimestampUtc = DateTimeOffset.UtcNow,
+            ProviderName = profile.Name,
+            InputTokens = inputTokens,
+            OutputTokens = outputTokens,
+            // Exact only when BOTH counts are real — an event half-real,
+            // half-estimated and labeled "Exact" would misrepresent
+            // exactly the distinction capability 062 exists to preserve.
+            MeasurementKind = inputExact && outputExact ? TokenMeasurementKind.Exact : TokenMeasurementKind.Estimated,
+            CostUsd = costResult.EstimatedCostUsd,
+            CostStatus = costResult.Status,
+            AvoidedCostUsd = avoidedCost,
+            CacheReadInputTokens = response.CacheReadInputTokens ?? 0,
+            CacheCreationInputTokens = response.CacheCreationInputTokens ?? 0
+        });
     }
 
     private static IEnumerable<(ModelProviderProfile Profile, IModelProvider Provider)> Rank(

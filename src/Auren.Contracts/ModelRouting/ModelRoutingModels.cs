@@ -23,9 +23,25 @@ public sealed record ModelProviderProfile
     public required string Name { get; init; }
     public required ProviderLocation Location { get; init; }
     public required double QualityScore { get; init; }
+    /// <summary>A flat, per-call figure used ONLY for ranking candidates
+    /// by Cost priority (see ModelRouter.Rank) — not a real bill. Token-
+    /// optimization audit finding B-9: real Anthropic-style pricing
+    /// varies by token type (input/output/cache-read/cache-write), which
+    /// a single flat number cannot represent. Kept because ranking
+    /// genuinely needs a single comparable number across providers
+    /// before any call happens (and therefore before any real token
+    /// count exists) — see <see cref="Pricing"/> for the real,
+    /// token-type-aware cost computed AFTER a call actually completes.</summary>
     public required double CostPerCall { get; init; }
     public required TimeSpan TypicalLatency { get; init; }
     public required bool HandlesConfidentialData { get; init; }
+    /// <summary>Optional, explicit per-token-type pricing for computing
+    /// a real estimated cost from a completed call's actual token
+    /// counts (see TokenCostCalculator). Null means "no real pricing
+    /// configured for this provider" — the computed cost is then
+    /// reported as Unknown, never silently defaulted to 0 as if free.
+    /// Never set to an invented number by this codebase itself.</summary>
+    public ModelPricing? Pricing { get; init; }
 }
 
 /// <summary>Prompt is deliberately never included in any log line this
@@ -64,6 +80,14 @@ public sealed record ModelResponse
     /// is which.</summary>
     public int? InputTokens { get; init; }
     public int? OutputTokens { get; init; }
+    /// <summary>Real cache-read/cache-creation token counts Anthropic's
+    /// API reports on every response (null for providers that don't
+    /// support prompt caching at all, like the local stub/Ollama) — the
+    /// data capability 058's prompt caching needs to actually measure a
+    /// hit rate instead of just assuming the cache helps because the
+    /// request marked a prefix cacheable.</summary>
+    public int? CacheReadInputTokens { get; init; }
+    public int? CacheCreationInputTokens { get; init; }
 }
 
 public interface IModelProvider
