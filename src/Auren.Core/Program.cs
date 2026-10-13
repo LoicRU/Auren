@@ -153,7 +153,16 @@ var memoryLifecycle = new MemoryLifecycle(memoryDb, policy, auditLog, logger);
 var conflictResolver = new MemoryConflictResolver(memoryDb, policy, auditLog, memoryLifecycle, logger);
 var preferenceStore = new UserPreferenceStore(episodicStore);
 var entityStore = new StructuredEntityStore(episodicStore);
-var modelRouter = new ModelRouter(policy, emergencyFreeze, auditLog, logger);
+// Token-optimization audit finding B-8: constructed here, before the
+// router, specifically so it can be wired into ModelRouter itself —
+// previously this collector was only built much later (right before the
+// context-pipeline demo) and never passed to the router at all, so every
+// real model completion in this program — including real Anthropic
+// calls with real cache token counts — went completely unrecorded. The
+// one later demo event (the context-pipeline's own estimated token
+// count) was the only thing this collector ever saw.
+var tokenAnalytics = new TokenAnalyticsCollector();
+var modelRouter = new ModelRouter(policy, emergencyFreeze, auditLog, logger, tokenAnalytics: tokenAnalytics);
 modelRouter.RegisterProvider(LocalStubProvider.Profile, new LocalStubProvider());
 
 // Real providers, on demand. "Guide me" mode: the code below makes real
@@ -881,8 +890,10 @@ logger.Info(
 // pipeline — search, five-factor scoring, deduplication, real
 // summarization (via whichever real model tier is actually available),
 // and token analytics, composed into one call rather than demonstrated
-// as separate disconnected pieces.
-var tokenAnalytics = new TokenAnalyticsCollector();
+// as separate disconnected pieces. tokenAnalytics itself was built much
+// earlier now (see above, B-8) — already wired into modelRouter, so every
+// real completion since then, not just this pipeline's own demo event,
+// has been feeding it.
 var pipelineSummarizer = new HierarchicalSummarizer(new DelegatingProvider(modelRouter, ProcessRole.SessionAgent));
 var contextBuilder = new ContextBuilder(unifiedSearchService, pipelineSummarizer, logger);
 
@@ -915,7 +926,10 @@ var pipelineResult = await contextBuilder.BuildAsync(
 tokenAnalytics.Record(new TokenUsageEvent
 {
     TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "context-pipeline", InputTokens = pipelineResult.Plan.TotalUsedTokens, OutputTokens = 0,
-    MeasurementKind = TokenMeasurementKind.Estimated, CostUsd = 0, AvoidedCostUsd = 0
+    // "context-pipeline" isn't a real priced provider — no pricing
+    // concept applies to it at all, so this is honestly Unknown, not a
+    // $0 that would misleadingly read as "known to be free".
+    MeasurementKind = TokenMeasurementKind.Estimated, CostUsd = 0, CostStatus = CostCalculationStatus.Unknown, AvoidedCostUsd = 0
 });
 var analyticsSummary = tokenAnalytics.GetSummary();
 

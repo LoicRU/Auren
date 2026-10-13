@@ -20,7 +20,22 @@ namespace Auren.Core;
 /// </summary>
 public static class FileTools
 {
-    public static void RegisterAll(ToolRegistry registry, ToolCaller toolCaller, FileGateway gateway)
+    /// <summary>Deterministic cap on how many characters read_file
+    /// returns in one call. Token-optimization audit finding B-1: before
+    /// this, read_file returned a file's entire content with no limit —
+    /// fine for a small note, unbounded (and unbounded cost, wherever the
+    /// result is logged or fed into a later prompt) for a large file.
+    /// Capped here, not summarized: shrinking a file read is a
+    /// deterministic operation, not one that benefits from spending a
+    /// model call's tokens on an LLM's judgment (that would cost MORE
+    /// tokens than it saves — the summarization call's input is still the
+    /// full file). ~40k chars is ~10k tokens at this project's own
+    /// TokenEstimator ratio, generous enough that ordinary files never hit
+    /// it. The file on disk is never touched — only the single returned
+    /// string is bounded.</summary>
+    public const int DefaultMaxReadChars = 40_000;
+
+    public static void RegisterAll(ToolRegistry registry, ToolCaller toolCaller, FileGateway gateway, int maxReadChars = DefaultMaxReadChars)
     {
         registry.Register(new ToolDefinition
         {
@@ -37,11 +52,18 @@ public static class FileTools
             var args = JsonDocument.Parse(argsJson).RootElement;
             var path = args.GetProperty("path").GetString()!;
             var result = gateway.ReadFile(caller, path, correlationId);
+            if (!result.Success)
+                return Task.FromResult(new CommandResultPayload { Success = false, Error = result.Error });
+
+            var text = Encoding.UTF8.GetString(result.Content!);
+            var returned = text.Length > maxReadChars
+                ? text[..maxReadChars] + $"\n\n[...truncated: returned {maxReadChars} of {text.Length} characters. The file on disk is unchanged and complete.]"
+                : text;
             return Task.FromResult(new CommandResultPayload
             {
-                Success = result.Success,
-                Error = result.Error,
-                ResultJson = result.Success ? JsonSerializer.Serialize(Encoding.UTF8.GetString(result.Content!)) : null
+                Success = true,
+                Error = null,
+                ResultJson = JsonSerializer.Serialize(returned)
             });
         });
 
