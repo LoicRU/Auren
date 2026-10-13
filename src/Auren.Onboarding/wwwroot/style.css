@@ -169,6 +169,15 @@ kbd {
   z-index: 100;
 }
 
+/* An author rule's specificity never matters against the UA stylesheet's
+   [hidden] { display: none } — origin is compared before specificity, and
+   author always wins a plain (non-!important) author-vs-UA comparison.
+   Without this, closePalette() setting the hidden attribute has no visual
+   effect at all: the palette stays on screen forever. */
+.command-palette[hidden] {
+  display: none;
+}
+
 .command-palette-box {
   background: var(--bg);
   color: var(--fg);
