@@ -57,11 +57,20 @@ public sealed class AnthropicCloudProvider : IModelProvider
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
+            var messages = new List<AnthropicMessage> { new() { Role = "user", Content = request.Prompt } };
             var requestBody = new AnthropicRequest
             {
                 Model = _modelName,
-                MaxTokens = _maxTokens,
-                Messages = [new AnthropicMessage { Role = "user", Content = request.Prompt }]
+                MaxTokens = request.MaxOutputTokens ?? _maxTokens, // 061: real budget-driven ceiling when the caller provides one
+                Messages = messages,
+                // 058: a stable, rarely-changing system prompt is marked
+                // cacheable via Anthropic's real cache_control field —
+                // repeated calls sharing this prefix are cheaper and
+                // faster on Anthropic's side, not a local cache this
+                // codebase pretends to maintain itself.
+                System = request.StableSystemPrompt is { } sp
+                    ? [new AnthropicSystemBlock { Type = "text", Text = sp, CacheControl = new AnthropicCacheControl { Type = "ephemeral" } }]
+                    : null
             };
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, "https://api.anthropic.com/v1/messages");
@@ -87,7 +96,11 @@ public sealed class AnthropicCloudProvider : IModelProvider
             if (text is null)
                 return new ModelResponse { Success = false, Error = "anthropic_api_error: response had no text content", ProviderUsed = _modelName, Duration = sw.Elapsed };
 
-            return new ModelResponse { Success = true, Output = text, ProviderUsed = _modelName, Duration = sw.Elapsed };
+            return new ModelResponse
+            {
+                Success = true, Output = text, ProviderUsed = _modelName, Duration = sw.Elapsed,
+                InputTokens = parsed?.Usage?.InputTokens, OutputTokens = parsed?.Usage?.OutputTokens
+            };
         }
         catch (TaskCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -118,6 +131,20 @@ public sealed class AnthropicCloudProvider : IModelProvider
         public required string Model { get; init; }
         public required int MaxTokens { get; init; }
         public required List<AnthropicMessage> Messages { get; init; }
+        public List<AnthropicSystemBlock>? System { get; init; }
+    }
+
+    private sealed class AnthropicSystemBlock
+    {
+        public required string Type { get; init; }
+        public required string Text { get; init; }
+        [JsonPropertyName("cache_control")]
+        public AnthropicCacheControl? CacheControl { get; init; }
+    }
+
+    private sealed class AnthropicCacheControl
+    {
+        public required string Type { get; init; }
     }
 
     private sealed class AnthropicMessage
@@ -129,6 +156,13 @@ public sealed class AnthropicCloudProvider : IModelProvider
     private sealed class AnthropicResponse
     {
         public List<AnthropicContentBlock>? Content { get; init; }
+        public AnthropicUsage? Usage { get; init; }
+    }
+
+    private sealed class AnthropicUsage
+    {
+        public int InputTokens { get; init; }
+        public int OutputTokens { get; init; }
     }
 
     private sealed class AnthropicContentBlock
