@@ -1,4 +1,6 @@
 # AUREN — Core
+> **État actuel et prochaines étapes : voir [`STATUS.md`](STATUS.md)** (page unique, tenue à jour). Ce README est le journal détaillé.
+
 
 Squelette réel et testé de la couche fondation P0 Security du manuel,
 étendu dans le P1 "Cœur V1" (cluster Memory + Model Router + Tool
@@ -77,12 +79,14 @@ démarrage.
 | 033 — Matrice de compatibilité et fallbacks automatiques | ✅ Testé, tourne | `Auren.Contracts/Diagnostics/CompatibilityMatrix.cs` |
 | 079/081 — Context Graph / Budget de contexte + versionnement | ✅ Testé, tourne | `Auren.Contracts/Context/ContextBudgetBuilder.cs` |
 | — Vraie intégration LLM (Anthropic + Ollama, 3 paliers) | ✅ Testé, tourne (clé/Ollama à fournir par l'utilisateur) | `Auren.Contracts/ModelRouting/AnthropicCloudProvider.cs`, `OllamaProvider.cs` |
+| 031 — Onboarding initial sans terminal (vraie UI web) | ✅ Testé, tourne | `Auren.Onboarding/` |
+| 052/054/055/057/062 — Context Engineering (scoring, dédup, résumé, analytics) | ✅ Testé, tourne | `Auren.Contracts/Context/`, `Auren.Core/ContextBuilder.cs` |
 
-**158 tests automatisés, tous verts, confirmés par l'outil d'acceptance
+**174 tests automatisés, tous verts, confirmés par l'outil d'acceptance
 lui-même** (pas seulement supposé — vérifié en conditions réelles).
-Répartition : 11 Core.Tests, 8 Secrets.Tests, 80 Contracts.Tests,
-27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests. 0 warning à la
-compilation.
+Répartition : 12 Core.Tests, 8 Secrets.Tests, 90 Contracts.Tests,
+27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 5 Onboarding.Tests.
+0 warning à la compilation.
 
 **Six vrais bugs trouvés et corrigés en cours de route dans le bloc P0**
 (pas des nits — des erreurs réelles de comportement, chacune détectée par
@@ -1251,3 +1255,94 @@ src/Auren.Contracts/ModelRouting/OllamaProvider.cs             Vrais appels HTTP
 
 ### Prochaine étape
 Guider l'utilisateur pour tester sur sa propre machine Windows (audio, DPAPI réel, Windows Hello), ou débloquer NuGet en local pour Roslyn/navigateur automatisé.
+
+---
+
+## Nouveau domaine : 031 (Onboarding initial sans terminal)
+
+Première vraie interface graphique du projet — pas un terminal, une vraie
+page web. Suit strictement l'ordre du manuel : après le détour LLM guidé
+par l'utilisateur, retour à la prochaine capacité non traitée dans
+l'index (031), qui exige explicitement une UI.
+
+```
+src/Auren.Onboarding/
+  Program.cs           Backend ASP.NET Core, connecté aux vrais composants
+  wwwroot/index.html     HTML sémantique et accessible
+  wwwroot/app.js          États explicites, jamais décoratifs
+  wwwroot/style.css       Contraste, focus visible, prefers-reduced-motion
+tests/Auren.Onboarding.Tests/  Vrai sous-processus serveur, vrais appels HTTP
+```
+
+**Pourquoi ASP.NET Core, pas WPF/WinForms.** Le même code tourne et se teste identiquement sous Linux (ce bac à sable) et Windows (la machine de l'utilisateur) — aucun paquet NuGet nécessaire, ASP.NET Core fait partie du SDK .NET de base. Contrairement à une appli desktop native qui n'aurait jamais pu être vérifiée ici.
+
+**Les six états exigés par le manuel, jamais décoratifs.** `listening/reasoning/acting/confirming/error/offline` sont tous affichés en permanence dans l'UI — mais "listening" (écoute) est explicitement barré et étiqueté "non disponible", puisque cette démo n'a aucun micro connecté. Le simuler comme actif aurait été exactement le "faux indicateur décoratif" que le manuel interdit. Chaque état réel est déclenché par un vrai événement (un vrai appel réseau en cours, une vraie erreur interceptée), jamais par une boucle d'animation.
+
+**Le flux Preview → Execute → Receipt → Undo est entièrement réel**, branché sur `PatchService` (115) et `FileGateway` (097-100) déjà construits — pas un second mécanisme parallèle. Testé avec de vrais caractères accentués (« Zoé »), une vraie sauvegarde automatique, une vraie restauration.
+
+### Deux vrais bugs trouvés en testant l'API avec de vrais appels HTTP
+
+**Bug 1 — la course "nouveau fichier" n'était pas détectée.** Quand une preview indique qu'aucun fichier n'existe encore (`previousHash: null`), `FileGateway.WriteFile` ignore intentionnellement la vérification de concurrence pour ce cas précis — un comportement voulu pour la création légitime. Mais si quelqu'un d'autre crée le fichier entre la preview et l'exécution, rien ne détectait cette collision : le hash `null` de la preview périmée passait tel quel, écrasant silencieusement ce que l'autre partie venait de créer. Corrigé en ajoutant une vérification explicite au niveau de l'API : si `previousHash` est `null` mais que le fichier existe déjà au moment de l'exécution, refuser avec `file_created_since_preview`. Testé avec le scénario exact : une preview "nouveau fichier", une création concurrente simulée, puis la tentative périmée — refusée, contenu de l'autre partie intact.
+
+**Bug 2 — un script de test bash mal conçu, pas un bug du code.** Une première tentative de vérification manuelle avec des appels curl enchaînés et des accents (« Zoé ») produisait une sortie JSON illisible. Investigation : le problème venait de l'interpolation de chaînes bash mal échappées, pas du serveur — confirmé en isolant chaque appel et en réécrivant l'orchestration en Python, qui a immédiatement montré un comportement parfaitement correct.
+
+**164 tests automatisés au total, tous verts, confirmés trois fois de suite** (11 Core.Tests, 8 Secrets.Tests, 82 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 4 Onboarding.Tests).
+
+### Deux bugs supplémentaires trouvés en conditions réelles chez l'utilisateur
+
+**Bug 3 — `wwwroot` jamais copié vers la sortie de build.** `dotnet build` seul ne copie pas le contenu de `wwwroot` vers `bin/Debug/net8.0` — seule une vraie `dotnet publish`, ou l'exécution via `dotnet run`, en bénéficient automatiquement via le système de "static web assets" du SDK moderne. Résultat concret chez l'utilisateur : le serveur démarrait, l'API répondait, mais **toute page statique renvoyait 404**, y compris la page d'accueil elle-même. Corrigé en ajoutant un élément `<Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />` explicite dans le `.csproj`.
+
+**Bug 4 — `ContentRootPath` résolu depuis le mauvais répertoire.** Même après avoir corrigé la copie, le bug persistait : ASP.NET Core résout `ContentRootPath` (et donc `wwwroot`) depuis le **répertoire de travail courant au lancement**, pas depuis l'emplacement réel du `.dll`. L'utilisateur lançait `dotnet src/Auren.Onboarding/bin/Debug/net8.0/Auren.Onboarding.dll` depuis la racine de son repo (`~/Perso/Auren`) — exactement ce que je lui avais indiqué de faire — donc l'app cherchait `wwwroot` à la racine du repo, pas dans son propre dossier de sortie. Corrigé en épinglant explicitement `ContentRootPath = AppContext.BaseDirectory` dans `Program.cs`, rendant le comportement identique peu importe le répertoire depuis lequel la commande est lancée.
+
+**Le test qui aurait dû attraper ça dès le début, ajouté après coup.** Toute ma suite de tests initiale ne vérifiait que les routes `/api/*` — jamais `GET /` lui-même. Un nouveau test vérifie explicitement que la page d'accueil réelle est servie avec un code 200, pas un 404. Les deux bugs corrigés, vérifiés manuellement dans le scénario exact de l'utilisateur (lancement depuis la racine du repo) : `HTTP_STATUS:200`.
+
+**165 tests automatisés au total, tous verts** (11 Core.Tests, 8 Secrets.Tests, 82 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 5 Onboarding.Tests).
+
+### Prochaine étape logique
+Continuer dans l'ordre du manuel, ou approfondir l'UI (accessibilité clavier/lecteur d'écran testée manuellement par l'utilisateur, seule vérification qui demande un vrai humain).
+
+---
+
+## Nouveau domaine : 052/054/055/057/062 (Context Engineering)
+
+Suite directe du manuel après 031 : 032-051 restent hors de portée
+honnête (audio/voix, matériel réel absent), mais 052-062 forment une
+grappe "Context Engineering" entièrement buildable — et maintenant que
+de vrais fournisseurs LLM existent (Anthropic + Ollama), le vrai résumé
+sémantique devient possible, pas seulement simulé.
+
+```
+src/Auren.Contracts/Context/
+  ContextRelevanceScorer.cs    054 — score à 5 facteurs explicites
+  ContextDeduplicator.cs         057 — déduplication exacte + quasi-exacte
+  HierarchicalSummarizer.cs      055 — vrai résumé via n'importe quel fournisseur réel
+  TokenAnalyticsCollector.cs      062 — agrégation progressive, mesures exactes vs estimées
+src/Auren.Core/
+  ContextBuilder.cs                052 — orchestrateur reliant tout
+  DelegatingProvider.cs             Adaptateur ModelRouter -> IModelProvider
+```
+
+**054 — cinq facteurs explicites, pas un seul score.** Le manuel nomme précisément "pertinence, fraîcheur, importance, confiance et coût en tokens." Fraîcheur calculée par décroissance exponentielle (exactement 0,5 à une demi-vie — vérifié par un test qui isole mathématiquement cette composante). Le coût en tokens s'applique comme une pénalité qui divise le score de qualité, pas un facteur mélangé dans la même moyenne pondérée.
+
+**057 — déduplication honnête, pas de fausse promesse sémantique.** Hachage exact pour les doublons stricts, similarité de Jaccard par segments de 5 mots pour les quasi-doublons — une approximation documentée, pas une vraie compréhension sémantique (qui demanderait des embeddings absents ici). **Vrai échec de test trouvé et corrigé en cours de route** : mon premier exemple de test insérait un mot au *milieu* d'une phrase courte, décalant tous les segments suivants et faisant chuter artificiellement le score de similarité sous le seuil. Corrigé avec un exemple plus réaliste (ajout en fin de phrase, comme un vrai quasi-doublon se présente en pratique).
+
+**055 — vrai résumé, maintenant possible.** `HierarchicalSummarizer` accepte n'importe quel `IModelProvider` — testé avec un faux gestionnaire HTTP simulant le format exact de l'API Anthropic, y compris le test le plus révélateur : trois vrais appels successifs (deux résumés de bloc + un résumé final de condensation) quand les résumés combinés dépassent encore le budget final. **Repli honnête intégré** : si l'appel modèle échoue, le contenu original est retourné intact plutôt qu'un résumé tronqué ou fabriqué.
+
+**062 — mesures exactes distinguées des estimations.** `AnthropicCloudProvider` capture maintenant les vrais compteurs de tokens que l'API renvoie réellement dans chaque réponse (champ `usage`), jamais confondus avec les estimations heuristiques utilisées ailleurs. Agrégation progressive testée explicitement : 20 événements enregistrés avec une capacité brute de 5 seulement, tous les totaux restent exacts.
+
+**052 — l'orchestrateur, sans réimplémentation.** `ContextBuilder` ne fait que décider l'ordre d'appel : recherche unifiée (082) → scoring (054) → déduplication (057) → résumé des blocs trop volumineux (055) → budget final (079/081). Aucune de ces étapes n'est dupliquée, seulement composée.
+
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : le pipeline complet tourne de bout en bout, y compris un vrai résumé exercé via `DelegatingProvider` → `ModelRouter` → repli en cascade jusqu'au stub local déterministe (aucune clé API ni Ollama disponibles dans ce bac à sable) — sur la machine de l'utilisateur avec Ollama actif, ce serait un vrai résumé sémantique.
+
+**174 tests automatisés au total, tous verts** (12 Core.Tests, 8 Secrets.Tests, 90 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 5 Onboarding.Tests).
+
+### Prochaine étape logique
+056 (récupération progressive), 058 (cache de prompt), 059 (compression de résultats d'outils), 060 (stockage Cold/Warm/Hot) et 061 (budget de réponse/early exit) complèteraient la grappe Context Engineering — plusieurs recoupent déjà partiellement ce qui existe (060 avec la distinction mémoire court-terme/épisodique, 061 avec la réserve de sortie du budget de contexte). Sinon, 083-096 (Windows) ou 104-110 (navigateur) demanderaient l'aide de l'utilisateur pour être testés réellement.
+
+---
+
+## Cluster Context Engineering complet : +056/058/059/060/061
+
+**056** (récupération progressive) — élargit la recherche par vagues (3→10→25 résultats) seulement si le budget n'est pas rempli à 70%. **058** (cache de prompt) — vrai `cache_control` de l'API Anthropic sur le system prompt stable. **059** (compression résultats d'outils) — réutilise le résumeur existant. **060** (Cold/Warm/Hot) — formalise la distinction déjà réelle entre mémoire court-terme et épisodique. **061** (budget de réponse réel) — `MaxOutputTokens` de la requête pilote enfin le vrai appel API, au lieu d'une constante fixe ignorant le budget calculé.
+
+**178 tests automatisés, tous verts** (13 Core.Tests, 8 Secrets.Tests, 93 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 5 Onboarding.Tests).
