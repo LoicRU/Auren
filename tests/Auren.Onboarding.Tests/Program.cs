@@ -32,6 +32,10 @@ try
         results.Add(("static files: GET / actually serves the real index.html with a 200, not a 404", passed, detail));
     }
     {
+        var (passed, detail) = await TestAdaptiveHomeDetectsFreshState(http);
+        results.Add(("adaptive home (133): a brand-new onboarding genuinely reports exists=false, not a guessed/cached value", passed, detail));
+    }
+    {
         var (passed, detail) = await TestFullOnboardingFlow(http);
         results.Add(("onboarding flow nominal: create, modify (with accented text), undo — each step's real effect verified", passed, detail));
     }
@@ -42,6 +46,15 @@ try
     {
         var (passed, detail) = await TestModifiedFileRaceIsRefused(http);
         results.Add(("onboarding race (modified file): a stale modification execute after someone else changed it is refused via FileGateway's own concurrency check", passed, detail));
+    }
+    {
+        // Runs last on purpose: engaging the real Kill Switch denies every
+        // other policy-gated action (file reads/writes included), so any
+        // test placed after this one would spuriously fail. Resumes before
+        // returning regardless of outcome, so a failed assertion here still
+        // leaves the server in a clean, non-engaged state.
+        var (passed, detail) = await TestSettingsKillSwitchTogglesRealState(http);
+        results.Add(("settings (132): engaging/resuming the real Kill Switch via /api/settings is reflected live in /api/status, not a local-only toggle", passed, detail));
     }
 }
 finally
@@ -134,6 +147,17 @@ async Task<(bool, string)> TestIndexPageIsActuallyServed(HttpClient http)
     return (ok, ok ? "" : $"statusCode={(int)response.StatusCode} bodyStartsWith={body[..Math.Min(80, body.Length)]}");
 }
 
+async Task<(bool, string)> TestAdaptiveHomeDetectsFreshState(HttpClient http)
+{
+    // Must run before any test writes the welcome-note file — a fresh
+    // onboarding-state directory (deleted at the top of this run) means
+    // the file genuinely doesn't exist yet.
+    var current = await http.GetFromJsonAsync<JsonElement>("/api/onboarding/current?correlationId=adaptive-home-check");
+    var exists = current.GetProperty("exists").GetBoolean();
+    var ok = !exists;
+    return (ok, ok ? "" : $"exists={exists} (expected false on a fresh onboarding-state)");
+}
+
 async Task<(bool, string)> TestFullOnboardingFlow(HttpClient http)
 {
     var p1 = await (await http.PostAsJsonAsync("/api/onboarding/preview", new { content = "Bienvenue dans AUREN !", correlationId = "flow-1" })).Content.ReadFromJsonAsync<JsonElement>();
@@ -195,4 +219,50 @@ async Task<(bool, string)> TestModifiedFileRaceIsRefused(HttpClient http)
         && currentAfter.GetProperty("content").GetString() == "Changed by someone else";
 
     return (ok, ok ? "" : $"staleExecute={staleExecute} currentAfter={currentAfter}");
+}
+
+async Task<(bool, string)> TestSettingsKillSwitchTogglesRealState(HttpClient http)
+{
+    try
+    {
+        var before = await http.GetFromJsonAsync<JsonElement>("/api/settings");
+        var beforeEngaged = before.GetProperty("killSwitchEngaged").GetBoolean();
+
+        var engageResponse = await (await http.PostAsJsonAsync("/api/settings/killswitch",
+            new { engage = true, reason = "automated test", correlationId = "settings-engage" })).Content.ReadFromJsonAsync<JsonElement>();
+
+        var settingsAfterEngage = await http.GetFromJsonAsync<JsonElement>("/api/settings");
+        var statusAfterEngage = await http.GetFromJsonAsync<JsonElement>("/api/status");
+
+        var engagedCorrectly = engageResponse.GetProperty("killSwitchEngaged").GetBoolean()
+            && settingsAfterEngage.GetProperty("killSwitchEngaged").GetBoolean()
+            && settingsAfterEngage.GetProperty("engagedBy").GetString() == "UI"
+            && settingsAfterEngage.GetProperty("reason").GetString() == "automated test"
+            // The real proof this isn't a settings-panel-only flag: the
+            // same KillSwitch instance /api/status independently queries
+            // also reports engaged, live.
+            && statusAfterEngage.GetProperty("killSwitchEngaged").GetBoolean();
+
+        var resumeResponse = await (await http.PostAsJsonAsync("/api/settings/killswitch",
+            new { engage = false, reason = (string?)null, correlationId = "settings-resume" })).Content.ReadFromJsonAsync<JsonElement>();
+
+        var settingsAfterResume = await http.GetFromJsonAsync<JsonElement>("/api/settings");
+        var statusAfterResume = await http.GetFromJsonAsync<JsonElement>("/api/status");
+
+        var resumedCorrectly = !resumeResponse.GetProperty("killSwitchEngaged").GetBoolean()
+            && !settingsAfterResume.GetProperty("killSwitchEngaged").GetBoolean()
+            && !statusAfterResume.GetProperty("killSwitchEngaged").GetBoolean();
+
+        var ok = !beforeEngaged && engagedCorrectly && resumedCorrectly;
+        return (ok, ok ? "" :
+            $"beforeEngaged={beforeEngaged} settingsAfterEngage={settingsAfterEngage} statusAfterEngage={statusAfterEngage} settingsAfterResume={settingsAfterResume} statusAfterResume={statusAfterResume}");
+    }
+    finally
+    {
+        // Always leave the kill switch disengaged, even if an assertion
+        // above threw or failed — this is the last test in the run, but a
+        // manual re-run against a surviving process shouldn't inherit a
+        // stuck-engaged state from a previous failed assertion.
+        await http.PostAsJsonAsync("/api/settings/killswitch", new { engage = false, reason = (string?)null, correlationId = "settings-cleanup" });
+    }
 }
