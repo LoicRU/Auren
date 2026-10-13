@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Auren.Contracts\Auren.Contracts.csproj" />
+    <ProjectReference Include="..\Auren.Files\Auren.Files.csproj" />
+    <ProjectReference Include="..\Auren.DevTools\Auren.DevTools.csproj" />
+  </ItemGroup>
+
+  <!-- Found the hard way: wwwroot content is copied to the PUBLISH
+       output by default, not the BUILD output — `dotnet build` alone
+       leaves bin/Debug/net8.0/wwwroot missing entirely, which is exactly
+       what a real user hit running `dotnet Auren.Onboarding.dll`
+       straight after `dotnet build` (never `dotnet publish`). Explicit
+       CopyToOutputDirectory makes plain `dotnet build` sufficient. -->
+  <ItemGroup>
+    <Content Update="wwwroot\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <StaticWebAssetsEnabled>false</StaticWebAssetsEnabled>
+  </PropertyGroup>
+
+</Project>

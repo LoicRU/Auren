@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AUREN — Bienvenue</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>AUREN</h1>
+  <p class="subtitle">Configuration initiale</p>
+</header>
+
+<!-- The six states the manual requires (listening/reasoning/acting/
+     confirming/error/offline), always visible, never decorative: only
+     the ones this demo can genuinely produce ever become active.
+     "Listening" has no real microphone behind it in this demo and is
+     always shown inactive/labeled as such — never faked as live. -->
+<section aria-label="État du système" class="state-strip">
+  <span class="state" data-state="listening" title="Aucun microphone connecté dans cette démo">🎤 Écoute (non disponible)</span>
+  <span class="state" data-state="reasoning">🤔 Réflexion</span>
+  <span class="state" data-state="acting">⚙️ Action</span>
+  <span class="state" data-state="confirming">❓ Confirmation</span>
+  <span class="state" data-state="error">⚠️ Erreur</span>
+  <span class="state" data-state="offline">📡 Hors ligne</span>
+</section>
+<div id="live-region" aria-live="polite" class="sr-only"></div>
+
+<main>
+  <section aria-labelledby="status-heading">
+    <h2 id="status-heading">État réel du système</h2>
+    <dl id="status-panel" class="status-grid">
+      <dt>Core</dt><dd id="status-core">chargement…</dd>
+      <dt>Kill switch</dt><dd id="status-killswitch">chargement…</dd>
+      <dt>Autorisations actives</dt><dd id="status-grants">chargement…</dd>
+      <dt>Processeurs logiques</dt><dd id="status-cpu">chargement…</dd>
+      <dt>Mémoire disponible</dt><dd id="status-memory">chargement…</dd>
+      <dt>Système</dt><dd id="status-os">chargement…</dd>
+      <dt>Clé API Anthropic</dt><dd id="status-apikey">chargement…</dd>
+    </dl>
+  </section>
+
+  <section aria-labelledby="demo-heading">
+    <h2 id="demo-heading">Essayez une action réelle : Preview → Execute → Receipt → Undo</h2>
+    <p>Cette démonstration écrit un vrai fichier via <code>FileGateway</code>, avec une vraie preview de diff, une vraie sauvegarde automatique, et un vrai undo.</p>
+
+    <label for="content-input">Contenu du fichier de bienvenue</label>
+    <textarea id="content-input" rows="4" aria-describedby="content-hint"></textarea>
+    <p id="content-hint" class="hint">Tapez du texte, puis cliquez sur « Prévisualiser ».</p>
+
+    <div class="actions">
+      <button id="btn-preview" type="button">Prévisualiser</button>
+      <button id="btn-execute" type="button" disabled>Confirmer et exécuter</button>
+      <button id="btn-undo" type="button">Annuler la dernière écriture</button>
+    </div>
+
+    <section aria-labelledby="diff-heading" id="diff-section" hidden>
+      <h3 id="diff-heading">Diff prévisualisé</h3>
+      <pre id="diff-output" role="region" aria-label="Différence proposée"></pre>
+    </section>
+
+    <section aria-labelledby="receipt-heading" id="receipt-section" hidden>
+      <h3 id="receipt-heading">Reçu</h3>
+      <pre id="receipt-output" role="region" aria-label="Résultat de l'exécution"></pre>
+    </section>
+  </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
