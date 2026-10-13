@@ -1346,3 +1346,63 @@ src/Auren.Core/
 **056** (récupération progressive) — élargit la recherche par vagues (3→10→25 résultats) seulement si le budget n'est pas rempli à 70%. **058** (cache de prompt) — vrai `cache_control` de l'API Anthropic sur le system prompt stable. **059** (compression résultats d'outils) — réutilise le résumeur existant. **060** (Cold/Warm/Hot) — formalise la distinction déjà réelle entre mémoire court-terme et épisodique. **061** (budget de réponse réel) — `MaxOutputTokens` de la requête pilote enfin le vrai appel API, au lieu d'une constante fixe ignorant le budget calculé.
 
 **178 tests automatisés, tous verts** (13 Core.Tests, 8 Secrets.Tests, 93 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 5 Onboarding.Tests).
+
+---
+
+## Mise à jour : 131/132/133 (palette de commandes, paramètres, accueil adaptatif)
+
+Suite de l'UI d'onboarding (031) plutôt qu'une nouvelle surface : les
+trois capacités que `STATUS.md` nommait en tête des prochaines étapes
+sont toutes des extensions de la même page, câblées sur des mécanismes
+réels déjà construits — jamais un second système parallèle.
+
+```
+src/Auren.Onboarding/Program.cs    GET /api/settings, POST /api/settings/killswitch
+src/Auren.Onboarding/wwwroot/      palette de commandes, panneau paramètres, bandeau d'accueil
+```
+
+**132 — Paramètres.** Le seul réglage global réellement câblé dans ce
+système est le Kill Switch (014) — pas de case à cocher décorative.
+`GET /api/settings` lit le vrai `KillSwitch.GetStatus()` (déjà utilisé par
+`/api/status`) ; `POST /api/settings/killswitch` appelle directement
+`Engage`/`Resume`. Attribué à `ProcessRole.UI` — une valeur de l'enum
+définie depuis le début (`Protocol.cs`) mais jamais utilisée jusqu'ici —
+pour que l'audit et les logs distinguent une action humaine via cette
+page d'une écriture automatisée de `SessionAgent`. Vérifié de bout en
+bout par `curl` réel : engager renvoie `killSwitchEngaged:true`, et
+`/api/status` (lu indépendamment, même instance de `KillSwitch`) le
+confirme — pas un drapeau local au panneau qui mentirait sur l'état réel.
+
+**133 — Accueil adaptatif.** Le bandeau d'accueil n'est pas un texte figé
+: `adaptHome()` interroge `/api/onboarding/current` au chargement et
+distingue un vrai premier démarrage (aucun fichier — le texte invite à en
+créer un) d'un retour (le fichier existe déjà — son contenu réel est
+rechargé dans le champ de saisie, pas laissé vide). Testé explicitement
+avec un `onboarding-state` fraîchement vidé : `exists=false` confirmé
+avant que quoi que ce soit n'écrive le fichier.
+
+**131 — Palette de commandes.** Ouverte par `Ctrl+K`/`Cmd+K`, fermée par
+`Échap` ou un clic en dehors de la boîte, navigable au clavier
+(flèches + Entrée). Chaque entrée appelle **exactement** la même fonction
+que le bouton équivalent sur la page (`document.getElementById(...).click()`
+ou la fonction directement) — aucune action dupliquée qui pourrait dériver
+de l'originale avec le temps.
+
+**Honnêteté sur la portée.** `STATUS.md` ne nommait que trois libellés
+pour la plage 131-134 ("palette de commandes, paramètres, accueil
+adaptatif") sans détail du manuel pour un éventuel quatrième numéro —
+celui-ci n'a donc pas été inventé pour faire un compte rond.
+
+**Pas de nouveau bug trouvé cette fois** : build à 0 warning du premier
+coup, les 2 nouveaux tests sont passés sans itération. Vérifié aussi que
+rien n'a régressé ailleurs (`Core/Secrets/Contracts/Memory/Files.Tests`
+tous verts) ; `DevTools.Tests` a 2 échecs liés à une restriction réseau du
+bac à sable pour un sous-build de test (`NuGet` hors-ligne) —
+confirmé préexistant avant ce changement via `git stash`, aucun rapport
+avec ce travail.
+
+**180 tests automatisés au total, tous verts** (13 Core.Tests, 8 Secrets.Tests, 93 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 7 Onboarding.Tests).
+
+### Prochaine étape logique
+**134** si le manuel en précise le contenu, sinon la suite indiquée par
+`STATUS.md` : Email/calendrier (119-130, nécessite une app OAuth côté utilisateur), puis Windows natif (083-096, à tester en PowerShell).

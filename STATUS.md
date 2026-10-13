@@ -1,6 +1,6 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.10** · **Tests : 194 verts** (0 warning) · **Capacités : ~69 / 326 (~21 %)**
+**Version : v3.11** · **Tests : 196 verts** (0 warning) · **Capacités : ~72 / 326 (~22 %)**
 Détail historique, bugs et décisions : voir `README.md`.
 
 ## Terminé
@@ -8,6 +8,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 |---|---|
 | Fondations sécurité/infra (P0) | 001, 006-030 |
 | Onboarding UI web + matériel | 031, 032, 033 |
+| UI avancée (palette, paramètres, accueil adaptatif) | 131, 132, 133 |
 | Context Engineering | 052, 054-062, 079, 081, 082 |
 | Model Router + Tool Calling (Anthropic, Ollama) | 063-068 |
 | Mémoire | 069, 070, 072-074, 076-078 |
@@ -17,6 +18,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 ## Testé sur une vraie machine (machine réelle)
 - Ollama local (palier `local-ollama`) : OK
 - UI d'onboarding (Preview → Execute → Receipt → Undo) : OK
+- Palette de commandes (Ctrl+K), paramètres (Kill Switch), accueil adaptatif : vérifiés par `curl` réel dans ce bac à sable ; reste à confirmer en navigateur réel sur une vraie machine (clavier/lecteur d'écran)
 
 ## Bloqué (honnêtement hors de portée sans aide)
 | Bloc | Pourquoi |
@@ -29,10 +31,9 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Email / calendrier (119-130) | demande une app OAuth côté utilisateur |
 
 ## Prochaines étapes (par ordre)
-1. **UI (131-134)** : palette de commandes, paramètres, accueil adaptatif — autonome
-2. **Email/calendrier (119-130)** : je code, l'utilisateur crée l'app OAuth
-3. **Windows natif (083-096)** : je code, l'utilisateur teste en PowerShell
-4. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
+1. **Email/calendrier (119-130)** : je code, l'utilisateur crée l'app OAuth
+2. **Windows natif (083-096)** : je code, l'utilisateur teste en PowerShell
+3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
 Voir `docs/audits/token-optimization-audit.md` (détail complet, par
