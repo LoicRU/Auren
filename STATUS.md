@@ -1,10 +1,12 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.13** · **Tests : 215/217 verts** (0 warning ; les 2 restants
-sont un problème d'environnement NuGet du bac à sable, pas une
-régression — voir "Bloqué" ci-dessous) · **Capacités : ~72 / 326 (~22 %)
-+ 119-130 codé et testé en entier (bloqué uniquement par l'app OAuth que
-l'utilisateur doit créer pour un test en conditions réelles)**
+**Version : v3.15** · **Tests : 7/8 suites vertes** (seul échec :
+`Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
+sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
+~72 / 326 (~22 %) + 119-130 (Google) confirmé en conditions 100% réelles
+sur une vraie machine le 2026-10-16 : OAuth connect, lecture inbox et calendrier
+réussis avec son vrai compte Google. Microsoft reste optionnel/non
+configuré.**
 Détail historique, bugs et décisions : voir `README.md`.
 
 ## Terminé
@@ -24,6 +26,16 @@ Détail historique, bugs et décisions : voir `README.md`.
 - Ollama local (palier `local-ollama`) : OK
 - UI d'onboarding (Preview → Execute → Receipt → Undo) : OK
 - Palette de commandes (Ctrl+K), paramètres (Kill Switch), accueil adaptatif : vérifiés par `curl` réel dans ce bac à sable ; reste à confirmer en navigateur réel sur une vraie machine (clavier/lecteur d'écran)
+- **Email/calendrier Google (119-130), 2026-10-16** : test 100% réel sur une vraie machine. Problème rencontré et résolu en cours de route : Google renvoyait
+  `invalid_scope` tant que son compte n'était pas ajouté manuellement à la
+  liste "Utilisateurs tests" de l'écran de consentement OAuth (statut
+  "Test", obligatoire même pour le propriétaire du projet). Une fois
+  ajouté : connexion OAuth réelle réussie (`connect result: success=True`),
+  lecture réelle de 5 messages dans sa boîte Gmail
+  (`real inbox read: success=True messages=5`), lecture réelle d'1
+  événement dans son Google Agenda
+  (`real calendar read: success=True events=1`). Microsoft (119-130) pas
+  encore testé — OAuth app pas encore créée côté utilisateur, reste optionnel.
 
 ## Bloqué (honnêtement hors de portée sans aide)
 | Bloc | Pourquoi |
@@ -33,7 +45,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Navigateur automatisé (104-110) | pas de paquet d'automatisation |
 | Analyse de code AST (116, 118) | demande Roslyn (NuGet bloqué ici) |
 | Mémoire sémantique (071, 080) | demande des embeddings |
-| Email / calendrier (119-130), test en conditions réelles | tout le code (OAuth + lecture/écriture) est écrit et testé avec de faux appels HTTP (voir ci-dessous) ; tester contre un vrai compte Google/Microsoft demande l'app OAuth réelle de l'utilisateur |
+| Email / calendrier Microsoft (119-130) | code écrit et testé avec de faux appels HTTP, comme Google ; app OAuth Microsoft pas encore créée par l'utilisateur (optionnel) |
 
 **Nouveau constat d'environnement (2026-10-13, ce run) :** deux tests de
 `Auren.DevTools.Tests` (`build diagnostics nominal` et
@@ -48,11 +60,9 @@ Pas encore confirmé pré-existant via `git stash` comme le bug Ollama —
 comme un fait durable du bac à sable.
 
 ## Prochaines étapes (par ordre)
-1. **Email/calendrier (119-130)** : tout le code est livré (OAuth +
-   lister/lire/envoyer des emails + lire/créer des événements) et testé
-   avec de faux appels HTTP ; la seule chose qui reste est un test en
-   conditions réelles, qui attend l'app OAuth que l'utilisateur doit créer chez
-   Google et/ou Microsoft (voir "À faire côté utilisateur").
+1. **Email/calendrier Google (119-130)** : fait et confirmé en
+   conditions 100% réelles sur une vraie machine (2026-10-16). Microsoft reste
+   optionnel, pas encore configuré côté utilisateur.
 2. **Windows natif (083-096)** : je code, l'utilisateur teste en PowerShell
 3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
 
@@ -105,11 +115,36 @@ confirmé pré-existant via `git stash`, documenté dans l'audit.
 
 Capacités 119-130, **OAuth + lecture/écriture, code complet**. Nouveau
 projet `src/Auren.EmailCalendar/` + `tests/Auren.EmailCalendar.Tests/`
-(20/20 verts), câblé dans `Auren.AcceptanceRunner` (8e suite). Pas
-encore câblé dans `Auren.Core/Program.cs` : le construire pour de vrai
-demande les `client_id`/`client_secret` des apps OAuth que l'utilisateur doit
-créer (Google Cloud Console + portail Microsoft Entra) — sans ça il n'y
-a rien de réel à connecter ; voir "Bloqué" et "À faire côté utilisateur".
+(20/20 verts), câblé dans `Auren.AcceptanceRunner` (8e suite).
+
+**Mise à jour 2026-10-16 : câblé dans `Auren.Core/Program.cs`.** L'utilisateur a
+créé l'app OAuth Google (Cloud Console, scopes `gmail.readonly` +
+`gmail.send` + `calendar`) et posé `GOOGLE_OAUTH_CLIENT_ID`/
+`GOOGLE_OAUTH_CLIENT_SECRET`/`GOOGLE_OAUTH_REDIRECT_URI` dans son
+`~/.bashrc` (Microsoft pas encore fait, reste `provider_not_configured`
+proprement, comme prévu). `Program.cs` construit maintenant
+`EmailCalendarConnectionManager` + `EmailCalendarGateway` pour de vrai
+(même "guide me" pattern que `ANTHROPIC_API_KEY`), avec deux grants
+`PolicyEngine` ajoutés (`emailcal:{Google,Microsoft}:*` et
+`vault:emailcal/*` — la seconde barrière indépendante du coffre-fort,
+oubliée au premier passage et corrigée après un vrai test qui l'a
+révélée par `policy_denied: no_matching_grant`). Un bloc de démo
+construit la vraie URL d'autorisation Google et attend un code collé au
+clavier (`Console.ReadLine`, sauté si vide) ; seules les lectures
+(inbox, événements) sont démontrées automatiquement, jamais
+send_email/create_event (pas d'effet de bord réel à chaque `dotnet
+run`). Vérifié par exécution réelle avec un client_id/secret factice :
+policy + vault + construction de l'URL OAuth tous corrects, échec
+honnête en `not_found` tant qu'aucun token n'est stocké. Suite
+d'acceptance complète relancée après ce changement : toujours 7/8
+suites vertes (même échec pré-existant `Auren.Contracts.Tests`, rien de
+nouveau cassé).
+
+**Reste à faire pour un test en conditions 100% réelles** : l'utilisateur doit
+lancer `dotnet run --project src/Auren.Core` sur sa machine, ouvrir
+l'URL imprimée dans un vrai navigateur, se connecter avec son compte
+Google, et coller le code reçu — c'est la seule étape qui ne peut pas
+être faite depuis ce bac à sable (pas de navigateur réel ici).
 
 - `IOAuthProvider` (interface commune) + `GoogleOAuthProvider` +
   `MicrosoftOAuthProvider` : vrais appels HTTP vers les endpoints OAuth2
@@ -180,9 +215,10 @@ possible ici (hors de portée du bac à sable, voir plus haut).
   sur les appels cloud réels
 - (Optionnel, non lié à cet audit) `OllamaProvider` : le bug de
   cancellation ci-dessus mérite un vrai fix, mais est hors périmètre ici.
-- **Pour activer l'email/calendrier (119-130)** : créer une app OAuth
-  chez Google (Google Cloud Console → identifiants OAuth 2.0, scopes
-  Gmail + Calendar) et/ou Microsoft (portail Entra → inscription d'app,
-  scopes Mail + Calendars), puis fournir `client_id`/`client_secret`/
-  `redirect_uri` — à ce moment je peux câbler `EmailCalendarConnectionManager`
-  dans `Program.cs` et construire la couche lecture/écriture réelle.
+- **Email/calendrier (119-130)** : Google fait et confirmé en
+  conditions 100% réelles (voir section dédiée plus haut). Microsoft
+  reste optionnel (même marche à suivre, voir `docs/setup-manual.md`)
+  si l'utilisateur veut aussi connecter un compte Microsoft.
+- **Voix/audio (034-051)** : décision prise — whisper.cpp + Piper,
+  local/offline, rien à créer côté utilisateur pour l'instant (voir
+  `docs/setup-manual.md`, section 2).
