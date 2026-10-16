@@ -90,6 +90,38 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     var (passed, detail) = TestPowerProfileActionsDeniedWithoutGrant();
     results.Add(("power profile actions: policy_denied without a grant, never reaches the platform check", passed, detail));
 }
+{
+    var (passed, detail) = TestRunElevatedHonestOnNonWindows();
+    results.Add(("privilege broker: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestRunElevatedDeniedWithoutGrant();
+    results.Add(("privilege broker: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestWindowsHelloHonestOnNonWindows();
+    results.Add(("windows hello: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestWindowsHelloDeniedWithoutGrant();
+    results.Add(("windows hello: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestDesktopStateHonestOnNonWindows();
+    results.Add(("desktop state: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestDesktopStateDeniedWithoutGrant();
+    results.Add(("desktop state: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestListSessionsHonestOnNonWindows();
+    results.Add(("multi-session: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestListSessionsDeniedWithoutGrant();
+    results.Add(("multi-session: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
 
 Console.WriteLine();
 Console.WriteLine("=== Test summary ===");
@@ -370,6 +402,70 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
 {
     var (gateway, _, _) = NewStack([], isWindowsOverride: false);
     var result = gateway.GetPowerProfile(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestRunElevatedHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:privilege_broker", new[] { "elevate" }, RiskLevel.High)], isWindowsOverride: false);
+    var result = gateway.RunElevated(ProcessRole.Tools, "/bin/true", "", NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestRunElevatedDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.RunElevated(ProcessRole.Tools, "/bin/true", "", NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestWindowsHelloHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:hello", new[] { "verify" }, RiskLevel.High)], isWindowsOverride: false);
+    var result = gateway.RequestSensitiveActionVerification(ProcessRole.Tools, "test", NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestWindowsHelloDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.RequestSensitiveActionVerification(ProcessRole.Tools, "test", NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestDesktopStateHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:desktop", new[] { "get_state" }, RiskLevel.Low)], isWindowsOverride: false);
+    var result = gateway.GetDesktopState(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestDesktopStateDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.GetDesktopState(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestListSessionsHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:session", new[] { "list" }, RiskLevel.Low)], isWindowsOverride: false);
+    var result = gateway.ListSessions(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestListSessionsDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.ListSessions(ProcessRole.Tools, NewCorrelationId());
     var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
     return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
 }
