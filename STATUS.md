@@ -1,17 +1,18 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.18** · **Tests : 9/10 suites vertes** (seul échec :
+**Version : v3.19** · **Tests : 9/10 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
-~79 / 326 (~24 %) + 119-130 (Google) confirmé en conditions 100% réelles
-sur une vraie machine + 086-092 (Windows natif, 7 des 14 capacités du groupe
-083-096) **confirmées en conditions 100% réelles sur une vraie machine Windows le 2026-10-16** — y compris 089 (volume via COM), la
-seule partie totalement invérifiable depuis ce bac à sable, qui a
-fonctionné du premier coup. 4 vrais bugs de portabilité trouvés et
-corrigés pendant cette session de test (voir section dédiée) :
-`sqlite3.dll` absent de Windows, dossier `secrets/` jamais créé,
-exécutable enfant sans `.exe`, et `global.json` trop strict pour
-accepter le SDK réellement installé sur une vraie machine.**
+~83 / 326 (~25 %) + 119-130 (Google) confirmé en conditions 100% réelles
+sur une vraie machine + 086-096, le groupe Windows natif complet sauf vision écran
+(083-085) : 086-092 confirmées en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 (y compris 089/volume via COM, invérifiable
+depuis ce bac à sable, qui a fonctionné du premier coup) ; 093-096
+(Privilege Broker, Windows Hello, Secure Desktop, multi-session) codées
+et testées le même jour, lecture seule (095/096) vérifiée honnêtement en
+`platform_not_supported` ici faute de Windows, reste à confirmer sur une vraie machine. 4 vrais bugs de portabilité trouvés et corrigés pendant la session
+de test 086-092 (voir section dédiée) : `sqlite3.dll` absent de Windows,
+dossier `secrets/` jamais créé, exécutable enfant sans `.exe`, et
+`global.json` trop strict pour accepter le SDK réellement installé sur une vraie machine.**
 Détail historique, bugs et décisions : voir `README.md`.
 
 ## Terminé
@@ -26,7 +27,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Fichiers | 097-103 |
 | Outils dev | 111-115, 117 |
 | Email/calendrier, OAuth + lecture/écriture (119-130) | code complet et testé ; voir section dédiée ci-dessous |
-| Windows natif (086-092) | code complet et testé ; voir section dédiée ci-dessous |
+| Windows natif (086-096) | code complet et testé ; voir section dédiée ci-dessous |
 
 ## Testé sur une vraie machine (machine réelle)
 - Ollama local (palier `local-ollama`) : OK
@@ -62,7 +63,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Bloc | Pourquoi |
 |---|---|
 | Audio / voix (034-051) | pas de micro/matériel dans le bac à sable |
-| Windows natif, reste du lot (083-085, 093-096) | 086-092 faits (voir section dédiée) ; reste vision écran/OCR/redaction (083-085) et sécurité avancée (Privilege Broker, Windows Hello, Secure Desktop, multi-session, 093-096). Aussi : volume par application (pas seulement global, 089) |
+| Windows natif, vision écran (083-085) | 086-096 faits (voir section dédiée) ; reste vision écran/OCR/redaction (083-085). Aussi : volume par application (pas seulement global, 089) |
 | Navigateur automatisé (104-110) | pas de paquet d'automatisation |
 | Analyse de code AST (116, 118) | demande Roslyn (NuGet bloqué ici) |
 | Mémoire sémantique (071, 080) | demande des embeddings |
@@ -84,16 +85,12 @@ comme un fait durable du bac à sable.
 1. **Email/calendrier Google (119-130)** : fait et confirmé en
    conditions 100% réelles sur une vraie machine (2026-10-16). Microsoft reste
    optionnel, pas encore configuré côté utilisateur.
-2. **Windows natif (083-096)** : 086-092 faits (voir section dédiée).
-   Reste à tester sur une vraie machine sur sa vraie machine Windows (fenêtre active,
-   focus, fenêtres/écrans, volume global, profil d'alimentation — la
-   partie `System.Diagnostics.Process` de 087/092 est elle déjà vérifiée
-   pour de vrai dans ce bac à sable). Priorité particulière sur 089
-   (volume) : c'est la seule partie totalement invérifiable ici, à
-   confirmer en premier avant d'ajouter le contrôle par application. Puis
-   continuer avec 093-096 (sécurité : Privilege Broker, Windows Hello,
-   Secure Desktop, multi-session) et 083-085 (vision écran, OCR,
-   redaction).
+2. **Windows natif (083-096)** : 086-092 confirmés en conditions 100%
+   réelles sur une vraie machine (2026-10-16, voir section dédiée). 093-096 codés et
+   testés le même jour, reste à confirmer `desktop state`/`session list`
+   (lecture seule) sur une vraie machine. Reste ensuite : 083-085 (vision écran,
+   OCR, redaction avant cloud) et le contrôle de volume par application
+   (089, actuellement global uniquement).
 3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
@@ -141,7 +138,7 @@ plante sur un cas de cancellation réseau propre à ce bac à sable
 (connexion à un port fermé qui expire au lieu d'être refusée) —
 confirmé pré-existant via `git stash`, documenté dans l'audit.
 
-## Windows natif — 086-092 (2026-10-16, nouveau projet `Auren.Windows`)
+## Windows natif — 086-096 (2026-10-16, nouveau projet `Auren.Windows`)
 
 Capacités **086** (détection fenêtre active), **087** (ouverture/focus/
 fermeture d'application), **088** (gestion fenêtres et multi-écrans),
@@ -276,6 +273,62 @@ Chaque fix a été revérifié par la suite d'acceptance complète dans ce
 bac à sable (toujours 9/10, même échec pré-existant) avant d'être
 confirmé sur une vraie machine.
 
+### 093-096 — Privilege Broker, Windows Hello, Secure Desktop, multi-session (2026-10-16)
+
+Complète le groupe Windows natif à l'exception de la vision écran
+(083-085, traitée séparément). 27/27 tests `Auren.Windows.Tests` (8
+nouveaux). Démo automatique dans `Program.cs` limitée aux actions en
+lecture seule (095/096, vérifiées honnêtement en `platform_not_supported`
+dans ce bac à sable) — **jamais** d'appel automatique à `RunElevated`
+(093, déclencherait un vrai prompt UAC) ni
+`RequestSensitiveActionVerification` (094, déclencherait une vraie
+demande Windows Hello bloquante), même règle que `send_email`/
+`create_event`/`Lock`/`Sleep` partout ailleurs dans ce bloc.
+
+- **093 (Privilege Broker)** : `Process.Start` avec `Verb = "runas"` —
+  déclenche le vrai prompt UAC Windows pour l'exécutable précis demandé,
+  dans son propre process élevé ; AUREN lui-même ne tourne jamais en
+  admin. Le refus de l'utilisateur sur le prompt (`Win32Exception`,
+  code `ERROR_CANCELLED` 1223) est traité comme un refus propre, jamais
+  une exception qui remonte.
+- **094 (Windows Hello)** : l'API réelle
+  (`Windows.Security.Credentials.UI.UserConsentVerifier`) est une classe
+  **WinRT**, pas du COM classique — son interop brut exigerait de deviner
+  des GUID d'interfaces génériques (`IAsyncOperation<T>` instancié) non
+  vérifiables de mémoire avec confiance, bien plus fragile que le reste
+  de ce projet (COM classique à GUID fixes comme Core Audio, 089).
+  Décision prise : délègue l'appel WinRT à **PowerShell** via
+  sa projection intégrée (`ContentType=WindowsRuntime`, technique
+  standard documentée, pas de GUID à deviner) plutôt que réimplémenter
+  une activation WinRT fragile en P/Invoke brut — même esprit que
+  `DevCommandRunner` (lancer un process externe plutôt qu'une intégration
+  fragile). Seul le résultat (vérifié/refusé/indisponible/...) traverse
+  la frontière de process, jamais de donnée biométrique brute.
+- **095 (comportement Secure Desktop / écran verrouillé)** : pas une
+  fonctionnalité utilisateur en soi, mais une garde réutilisable par de
+  futures capacités de simulation clavier/souris (aucune n'existe encore
+  dans ce projet) — détecte si le bureau interactif courant est le
+  bureau normal ("Default") ou un bureau différent (Secure Desktop d'un
+  prompt UAC, écran de verrouillage) via
+  `OpenInputDesktop`/`GetUserObjectInformationW`, la technique standard
+  pour ça. Le manuel est explicite : "ne jamais simuler ou injecter des
+  clics dans le Secure Desktop pour contourner une confirmation UAC" —
+  cette classe est le moyen de le vérifier avant d'agir, pas une façon
+  de le contourner.
+- **096 (multi-session)** : énumération des sessions Windows réelles
+  (console + Bureau à distance) via l'API Terminal Services
+  (`WTSEnumerateSessionsW`/`WTSQuerySessionInformationW`, wtsapi32.dll)
+  — flat C API bien documentée, pas de COM/WinRT ici contrairement à
+  094.
+
+**Reste à confirmer sur une vraie machine** : `desktop state` et `session list`
+(095/096, lecture seule, démontrées automatiquement) — à vérifier
+qu'ils passent à `success=True` sur sa vraie machine. `RunElevated`
+(093) et `RequestSensitiveActionVerification`
+(094) ne sont jamais démontrés automatiquement (vrai prompt UAC / vraie
+demande Windows Hello) — à tester manuellement par l'utilisateur s'il le
+souhaite.
+
 ## Email/calendrier — scaffolding OAuth (2026-10-13, nouveau projet `Auren.EmailCalendar`)
 
 Capacités 119-130, **OAuth + lecture/écriture, code complet**. Nouveau
@@ -393,6 +446,14 @@ possible ici (hors de portée du bac à sable, voir plus haut).
   `SetMasterVolume`/`SetMasterMute`/`SetPowerProfile` restent non
   démontrés automatiquement (effets de bord réels) ; à tester
   manuellement s'il le souhaite un jour.
+- **Windows natif (093-096)** : codé et testé le 2026-10-16, reste à
+  lancer `dotnet run --project src/Auren.Core` sur sa machine et vérifier
+  dans les logs que `real desktop state` et `real session list` passent
+  à `success=True` (095/096, lecture seule, démontrées automatiquement).
+  `RunElevated` (093, vrai prompt UAC) et
+  `RequestSensitiveActionVerification` (094, vraie demande Windows
+  Hello) ne sont pas démontrés automatiquement ; à tester manuellement
+  s'il le souhaite.
 - **Build sur machine Windows neuve** : si `dotnet build Auren.sln`
   échoue avec `Une stratégie de contrôle d'application a bloqué ce
   fichier`, c'est Smart App Control (sécurité Windows, pas un bug du
