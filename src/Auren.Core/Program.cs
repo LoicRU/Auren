@@ -6,6 +6,7 @@ using Auren.Contracts.Sqlite;
 using Auren.Contracts.Tooling;
 using Auren.Core;
 using Auren.DevTools;
+using Auren.EmailCalendar;
 using Auren.Files;
 using Auren.Memory;
 using Auren.Secrets;
@@ -123,6 +124,18 @@ policy.GrantPermanent(ProcessRole.Tools, "model:local-stub", ["complete"], RiskL
 policy.GrantPermanent(ProcessRole.Tools, "model:cloud-fast", ["complete"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.Tools, "model:cloud-premium", ["complete"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.Tools, "model:local-ollama", ["complete"], RiskLevel.Low, "system:bootstrap");
+// Capacités 119-130: email/calendrier. Un seul grant par fournisseur
+// couvre connect/read/refresh/disconnect/list_inbox/send_email/
+// list_events/create_event — RiskLevel.High est un plafond (voir
+// PolicyEngine.Evaluate), donc les actions de risque Medium/Low
+// internes au gateway passent aussi sous ce même grant.
+policy.GrantPermanent(ProcessRole.SessionAgent, "emailcal:Google:*", ["connect", "read", "refresh", "disconnect", "list_inbox", "send_email", "list_events", "create_event"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "emailcal:Microsoft:*", ["connect", "read", "refresh", "disconnect", "list_inbox", "send_email", "list_events", "create_event"], RiskLevel.High, "system:bootstrap");
+// SecretsVault is an independent second barrier (see STATUS.md) — the
+// grant above authorizes the emailcal: resource, this one separately
+// authorizes the underlying vault:emailcal/... token storage, same as
+// Core's existing vault:llm/* grant.
+policy.GrantPermanent(ProcessRole.SessionAgent, "vault:emailcal/*", ["read", "write", "delete", "undo"], RiskLevel.High, "system:bootstrap");
 
 // Capability 006/007: local secrets vault, wired in at Core startup. Real
 // provider API keys (LLM cloud, STT/TTS providers, etc.) will live here
@@ -191,6 +204,50 @@ modelRouter.RegisterProvider(
 modelRouter.RegisterProvider(
     new ModelProviderProfile { Name = "local-ollama", Location = ProviderLocation.Local, QualityScore = 0.6, CostPerCall = 0.0, TypicalLatency = TimeSpan.FromSeconds(2), HandlesConfidentialData = true },
     new OllamaProvider(sharedHttpClient, modelName: "llama3"));
+
+// Capacités 119-130: email/calendrier. Même "guide me" pattern que
+// l'intégration Anthropic ci-dessus — client_id/secret lus une seule
+// fois depuis l'environnement, jamais logués, jamais en dur. Absents =>
+// chaque appel échoue honnêtement en "provider_not_configured" (géré
+// par GoogleOAuthProvider/MicrosoftOAuthProvider eux-mêmes), pas une
+// exception au démarrage.
+var googleOAuthClientId = Environment.GetEnvironmentVariable("GOOGLE_OAUTH_CLIENT_ID");
+var googleOAuthClientSecret = Environment.GetEnvironmentVariable("GOOGLE_OAUTH_CLIENT_SECRET");
+var googleOAuthRedirectUri = Environment.GetEnvironmentVariable("GOOGLE_OAUTH_REDIRECT_URI") ?? "http://localhost:5080/oauth/google/callback";
+logger.Info($"Google OAuth client {(string.IsNullOrWhiteSpace(googleOAuthClientId) ? "not detected (emailcal:Google will report provider_not_configured)" : "detected (value never logged)")}.");
+
+var microsoftOAuthClientId = Environment.GetEnvironmentVariable("MICROSOFT_OAUTH_CLIENT_ID");
+var microsoftOAuthClientSecret = Environment.GetEnvironmentVariable("MICROSOFT_OAUTH_CLIENT_SECRET");
+var microsoftOAuthRedirectUri = Environment.GetEnvironmentVariable("MICROSOFT_OAUTH_REDIRECT_URI") ?? "http://localhost:5081/oauth/microsoft/callback";
+logger.Info($"Microsoft OAuth client {(string.IsNullOrWhiteSpace(microsoftOAuthClientId) ? "not detected (emailcal:Microsoft will report provider_not_configured)" : "detected (value never logged)")}.");
+
+const string emailAccountLabel = "primary";
+var emailCalendarConfigs = new Dictionary<EmailCalendarProviderKind, OAuthClientConfig>
+{
+    [EmailCalendarProviderKind.Google] = new OAuthClientConfig
+    {
+        ClientId = googleOAuthClientId,
+        ClientSecret = googleOAuthClientSecret,
+        RedirectUri = googleOAuthRedirectUri,
+        // gmail.readonly (lire l'inbox) + gmail.send (envoyer) + calendar
+        // (lire/créer des événements) — les 3 capacités 119-130 couvertes.
+        Scopes = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.send", "https://www.googleapis.com/auth/calendar"]
+    },
+    [EmailCalendarProviderKind.Microsoft] = new OAuthClientConfig
+    {
+        ClientId = microsoftOAuthClientId,
+        ClientSecret = microsoftOAuthClientSecret,
+        RedirectUri = microsoftOAuthRedirectUri,
+        Scopes = ["Mail.Read", "Mail.Send", "Calendars.ReadWrite", "offline_access"]
+    }
+};
+var emailCalendarConnections = new EmailCalendarConnectionManager(
+    [new GoogleOAuthProvider(sharedHttpClient), new MicrosoftOAuthProvider(sharedHttpClient)],
+    emailCalendarConfigs, vault, policy, auditLog, logger);
+var emailCalendarGateway = new EmailCalendarGateway(
+    emailCalendarConnections,
+    [new GoogleEmailCalendarOperations(sharedHttpClient), new MicrosoftEmailCalendarOperations(sharedHttpClient)],
+    policy, auditLog);
 
 // Capabilities 097/099/100/101/102: file operations. The AUREN workspace
 // is the only allowed root; a "secrets" subdirectory inside it is a
@@ -629,6 +686,63 @@ logger.Info(
     $"{cloudCircuitAfterFreeze.ConsecutiveFailures} failure(s) (expected unchanged from before the freeze — never attempted while frozen).",
     routerCorrelationId);
 emergencyFreeze.Unfreeze(FreezeCategory.Network, ProcessRole.Core, routerCorrelationId);
+
+// Demo: capacités 119-130, email/calendrier, en conditions réelles si
+// l'utilisateur a configuré l'app OAuth Google (voir docs/setup-manual.md).
+// Si un jeton est déjà stocké dans le coffre-fort (connexion d'un run
+// précédent), on l'utilise directement, refresh transparent inclus.
+// Sinon, et seulement si un client OAuth est réellement configuré, on
+// imprime la vraie URL d'autorisation Google et on attend que
+// l'utilisateur colle le code reçu après consentement — la seule étape
+// qui ne peut pas être automatisée depuis ce script (ouvrir un
+// navigateur, se connecter, accepter). Rien n'est envoyé/créé
+// automatiquement (send_email/create_event) : seules les lectures sont
+// démontrées ici, pour ne jamais avoir d'effet de bord réel à chaque run.
+var emailCalendarCorrelationId = Guid.NewGuid().ToString("N");
+if (string.IsNullOrWhiteSpace(googleOAuthClientId))
+{
+    logger.Info("Email/calendar demo -> Google OAuth not configured (GOOGLE_OAUTH_CLIENT_ID absent), block skipped.");
+}
+else
+{
+    var existingToken = await emailCalendarConnections.GetValidAccessTokenAsync(
+        ProcessRole.SessionAgent, EmailCalendarProviderKind.Google, emailAccountLabel, emailCalendarCorrelationId, cts.Token);
+
+    if (!existingToken.Success)
+    {
+        var connectStart = emailCalendarConnections.StartConnect(
+            ProcessRole.SessionAgent, EmailCalendarProviderKind.Google, emailAccountLabel, state: Guid.NewGuid().ToString("N"), emailCalendarCorrelationId);
+        if (connectStart.Success)
+        {
+            logger.Info(
+                $"Email/calendar demo -> not connected yet. Open this URL in a browser, sign in, approve, then paste the 'code' query param from the (failing) redirect below:\n{connectStart.AuthorizationUrl}");
+            Console.Write("Google authorization code (leave empty to skip): ");
+            var pastedCode = Console.ReadLine();
+            if (!string.IsNullOrWhiteSpace(pastedCode))
+            {
+                var completed = await emailCalendarConnections.CompleteConnectAsync(
+                    ProcessRole.SessionAgent, EmailCalendarProviderKind.Google, emailAccountLabel, pastedCode.Trim(), emailCalendarCorrelationId, cts.Token);
+                logger.Info($"Email/calendar demo -> connect result: success={completed.Success} error={completed.Error}.", emailCalendarCorrelationId);
+            }
+        }
+        else
+        {
+            logger.Warn($"Email/calendar demo -> could not start connect: {connectStart.Error}.", emailCalendarCorrelationId);
+        }
+    }
+
+    var inboxResult = await emailCalendarGateway.ListInboxAsync(
+        ProcessRole.SessionAgent, EmailCalendarProviderKind.Google, emailAccountLabel, maxResults: 5, emailCalendarCorrelationId, cts.Token);
+    logger.Info(
+        $"Email/calendar demo -> real inbox read: success={inboxResult.Success} messages={inboxResult.Messages?.Count ?? 0} error={inboxResult.Error ?? "none"}.",
+        emailCalendarCorrelationId);
+
+    var eventsResult = await emailCalendarGateway.ListUpcomingEventsAsync(
+        ProcessRole.SessionAgent, EmailCalendarProviderKind.Google, emailAccountLabel, maxResults: 5, emailCalendarCorrelationId, cts.Token);
+    logger.Info(
+        $"Email/calendar demo -> real calendar read: success={eventsResult.Success} events={eventsResult.Events?.Count ?? 0} error={eventsResult.Error ?? "none"}.",
+        emailCalendarCorrelationId);
+}
 
 // Demo: capabilities 097/099/100/101/102, real file operations — not
 // simulated. Write, overwrite (proving backup-before-modify), attempt a
