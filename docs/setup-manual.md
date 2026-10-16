@@ -47,7 +47,8 @@ deux fournisseurs, ou les deux — pas besoin des deux pour commencer.
 2. Nom de l'app, type de compte ("Accounts in any organizational
    directory and personal Microsoft accounts" si tu veux pouvoir
    utiliser un compte Outlook/Hotmail perso), Redirect URI de type
-   **Web**, par exemple `http://localhost:5080/oauth/microsoft/callback`.
+   **Web** : `http://localhost:5081/oauth/microsoft/callback` (port
+   5081, pas 5080 — ce dernier est déjà utilisé par Google dans le code).
 3. Une fois l'app créée :
    - "Certificates & secrets" → "New client secret" → copie la valeur
      tout de suite (elle n'est affichée qu'une fois).

@@ -1,12 +1,15 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.15** · **Tests : 7/8 suites vertes** (seul échec :
+**Version : v3.16** · **Tests : 9/10 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
-~72 / 326 (~22 %) + 119-130 (Google) confirmé en conditions 100% réelles
-sur une vraie machine le 2026-10-16 : OAuth connect, lecture inbox et calendrier
-réussis avec son vrai compte Google. Microsoft reste optionnel/non
-configuré.**
+~76 / 326 (~23 %) + 119-130 (Google) confirmé en conditions 100% réelles
+sur une vraie machine le 2026-10-16 (Microsoft reste optionnel/non configuré) +
+086/087/091/092 (Windows natif, premier lot) codé et testé le
+2026-10-16, partiellement vérifié en conditions réelles dans ce bac à
+sable (process réels), reste la partie Win32 pure (fenêtre active, focus,
+lock/sleep/restart/shutdown) à confirmer sur une vraie machine sur sa vraie machine
+Windows.**
 Détail historique, bugs et décisions : voir `README.md`.
 
 ## Terminé
@@ -21,6 +24,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Fichiers | 097-103 |
 | Outils dev | 111-115, 117 |
 | Email/calendrier, OAuth + lecture/écriture (119-130) | code complet et testé ; voir section dédiée ci-dessous |
+| Windows natif, premier lot (086, 087, 091, 092) | code complet et testé ; voir section dédiée ci-dessous |
 
 ## Testé sur une vraie machine (machine réelle)
 - Ollama local (palier `local-ollama`) : OK
@@ -41,7 +45,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Bloc | Pourquoi |
 |---|---|
 | Audio / voix (034-051) | pas de micro/matériel dans le bac à sable |
-| Windows natif (083-096) | bac à sable = Linux ; à tester en PowerShell |
+| Windows natif, reste du lot (083-085, 088-090, 093-096) | 086/087/091/092 faits (voir section dédiée) ; reste vision écran/OCR/redaction (083-085), gestion fenêtres/multi-écrans/volume/alimentation (088-090) et sécurité avancée (Privilege Broker, Windows Hello, Secure Desktop, multi-session, 093-096) |
 | Navigateur automatisé (104-110) | pas de paquet d'automatisation |
 | Analyse de code AST (116, 118) | demande Roslyn (NuGet bloqué ici) |
 | Mémoire sémantique (071, 080) | demande des embeddings |
@@ -63,7 +67,13 @@ comme un fait durable du bac à sable.
 1. **Email/calendrier Google (119-130)** : fait et confirmé en
    conditions 100% réelles sur une vraie machine (2026-10-16). Microsoft reste
    optionnel, pas encore configuré côté utilisateur.
-2. **Windows natif (083-096)** : je code, l'utilisateur teste en PowerShell
+2. **Windows natif (083-096)** : 086/087/091/092 faits (voir section
+   dédiée). Reste à tester sur une vraie machine sur sa vraie machine Windows
+   (fenêtre active, focus, lock/sleep/restart/shutdown — la partie
+   `System.Diagnostics.Process` de 087/092 est elle déjà vérifiée pour de
+   vrai dans ce bac à sable). Puis continuer avec 088-090 (gestion
+   fenêtres/multi-écrans, volume, alimentation), 093-096 (sécurité) et
+   083-085 (vision écran, OCR, redaction).
 3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
@@ -110,6 +120,65 @@ n'existe pas encore.
 plante sur un cas de cancellation réseau propre à ce bac à sable
 (connexion à un port fermé qui expire au lieu d'être refusée) —
 confirmé pré-existant via `git stash`, documenté dans l'audit.
+
+## Windows natif — premier lot (2026-10-16, nouveau projet `Auren.Windows`)
+
+Capacités **086** (détection fenêtre active), **087** (ouverture/focus/
+fermeture d'application), **091** (verrouillage/veille/redémarrage/
+arrêt) et **092** (inspection/arrêt sécurisé de processus) — les plus
+mécaniques du groupe 083-096 (manuel section "Windows"), choisies en
+premier pour éviter la complexité COM du contrôle de volume (089) et les
+enjeux de sécurité profonds de 093-096 (Privilege Broker, Windows Hello,
+Secure Desktop, multi-session), traités séparément plus tard. Nouveau
+projet `src/Auren.Windows/` + `tests/Auren.Windows.Tests/` (11/11 verts),
+câblé dans `Auren.AcceptanceRunner` (9e suite) et dans
+`Auren.Core/Program.cs` (grants `windows:window`/`windows:power`/
+`windows:process` + bloc de démo).
+
+- `WindowInterop` / `SystemPowerInterop` : P/Invoke direct vers
+  user32.dll / powrprof.dll / advapi32.dll (pas de SDK, NuGet bloqué ici),
+  marqués `[SupportedOSPlatform("windows")]`. `ExitWindowsEx` (redémarrer/
+  éteindre) active d'abord `SeShutdownPrivilege` sur le jeton du process
+  courant via `AdjustTokenPrivileges` — sans ça l'appel échoue
+  silencieusement (`ERROR_PRIVILEGE_NOT_HELD`) ; pas une élévation admin
+  permanente, juste ce privilège précis pour cet appel.
+- `WindowsNativeGateway.IsWindowsPlatform` : propriété taguée
+  `[SupportedOSPlatformGuard("windows")]` pour que l'analyseur de
+  compatibilité de plateforme comprenne qu'elle garde les mêmes appels
+  que `OperatingSystem.IsWindows()` — sans ça, `dotnet build` sortait
+  6 warnings CA1416 malgré un code correct (le champ `_isWindows` seul
+  n'est pas reconnu comme garde par l'analyseur). `dotnet build Auren.sln`
+  reste à 0 warning, 0 erreur après coup.
+- `ProcessControl` (partagé par 087 fermeture et 092 arrêt) : contrairement
+  au reste de ce projet, **pas** réservé à Windows — `System.Diagnostics.
+  Process` est réellement cross-platform dans .NET, donc testé pour de
+  vrai dans ce bac à sable Linux (vrai process lancé, listé, terminé),
+  pas seulement vérifié via un chemin `platform_not_supported`. "Arrêt
+  sécurisé" = `CloseMainWindow` gracieux d'abord, `Kill` forcé seulement
+  si demandé explicitement — jamais l'inverse ; testé explicitement
+  (`allowForce=false` sur un process sans fenêtre principale ne le tue
+  pas).
+- Sur système non-Windows, les méthodes purement Win32 (fenêtre active,
+  focus, lock/sleep/restart/shutdown) retournent un échec honnête
+  `platform_not_supported` plutôt que de planter ou prétendre avoir
+  réussi — vérifié par exécution réelle dans ce bac à sable : `active
+  window: success=False ... platform_not_supported`, alors que `process
+  list: success=True count=59` et `open+terminate round-trip:
+  success=True forced=True` fonctionnent réellement ici aussi.
+- `Lock`/`Sleep`/`Restart`/`Shutdown` ne sont **jamais** appelés
+  automatiquement dans le bloc de démo de `Program.cs` — même règle que
+  `send_email`/`create_event` pour l'email/calendrier : un vrai
+  redémarrage ou une vraie mise en veille à chaque `dotnet run` serait un
+  effet de bord inacceptable, pas une démo.
+
+**Reste à faire pour une vérification 100% réelle** : l'utilisateur doit lancer
+`dotnet run --project src/Auren.Core` sur sa vraie machine Windows et
+confirmer que `active window` et le focus fonctionnent (déjà vérifié
+honnêtement en échec ici faute de Windows) ; `list`/`open`/`terminate`
+processus sont eux déjà vérifiés pour de vrai dans ce bac à sable.
+`Lock`/`Sleep`/`Restart`/`Shutdown` ne sont pas démontrés automatiquement
+(effets de bord réels) — à tester manuellement par l'utilisateur s'il le souhaite,
+pas via le programme de démo.
 
 ## Email/calendrier — scaffolding OAuth (2026-10-13, nouveau projet `Auren.EmailCalendar`)
 
@@ -222,3 +291,10 @@ possible ici (hors de portée du bac à sable, voir plus haut).
 - **Voix/audio (034-051)** : décision prise — whisper.cpp + Piper,
   local/offline, rien à créer côté utilisateur pour l'instant (voir
   `docs/setup-manual.md`, section 2).
+- **Windows natif (086/087/091/092)** : rien à configurer — lancer
+  `dotnet run --project src/Auren.Core` sur sa machine Windows et vérifier
+  dans les logs que `active window` et `focus` réussissent pour de vrai
+  (ils échouent honnêtement en `platform_not_supported` dans ce bac à
+  sable Linux). `Lock`/`Sleep`/`Restart`/`Shutdown` ne sont pas démontrés
+  automatiquement (effets de bord réels sur sa machine) ; à tester
+  manuellement s'il le souhaite.
