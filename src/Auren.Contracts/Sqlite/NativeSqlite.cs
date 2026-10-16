@@ -12,9 +12,13 @@ namespace Auren.Contracts.Sqlite;
 /// crypt32.dll.
 ///
 /// On Linux this resolves against libsqlite3.so.0, already present as
-/// part of the base OS. On Windows, a real deployment ships sqlite3.dll
-/// next to the executable — a few hundred KB, public domain, the exact
-/// same file every other SQLite binding on Windows bundles.
+/// part of the base OS. On Windows this resolves against winsqlite3.dll —
+/// a real, ABI-compatible SQLite build Windows itself has shipped in
+/// System32 since Windows 10 1809, tried as a fallback after sqlite3.dll
+/// (which a real packaged deployment would ship next to the executable,
+/// but which nothing provides here). Confirmed: a real Windows run hit a real
+/// DllNotFoundException on his Windows machine before this fallback was
+/// added, 2026-10-16.
 /// </summary>
 internal static class NativeSqlite
 {
@@ -51,8 +55,14 @@ internal static class NativeSqlite
 
         if (OperatingSystem.IsWindows())
         {
-            if (NativeLibrary.TryLoad("sqlite3.dll", assembly, null, out var winHandle))
-                return winHandle;
+            // sqlite3.dll: what a real packaged deployment would ship next
+            // to the executable. winsqlite3.dll: Windows's own built-in,
+            // ABI-compatible SQLite (System32, present since Windows 10
+            // 1809) — the fallback that actually exists on a developer's
+            // machine with nothing special installed.
+            foreach (var candidate in new[] { "sqlite3.dll", "winsqlite3.dll" })
+                if (NativeLibrary.TryLoad(candidate, assembly, null, out var winHandle))
+                    return winHandle;
         }
         else
         {
