@@ -122,6 +122,50 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     var (passed, detail) = TestListSessionsDeniedWithoutGrant();
     results.Add(("multi-session: policy_denied without a grant, never reaches the platform check", passed, detail));
 }
+{
+    var (passed, detail) = TestCaptureFullScreenHonestOnNonWindows();
+    results.Add(("screen capture (full): honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestCaptureActiveWindowHonestOnNonWindows();
+    results.Add(("screen capture (active window): honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestScreenActionsDeniedWithoutGrant();
+    results.Add(("screen capture: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestOcrHonestOnNonWindows();
+    results.Add(("OCR: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestOcrDeniedWithoutGrant();
+    results.Add(("OCR: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestAccessibilityTreeHonestOnNonWindows();
+    results.Add(("accessibility tree: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestAccessibilityTreeDeniedWithoutGrant();
+    results.Add(("accessibility tree: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestPrivacyGuardDetectsPasswordManagerTitles();
+    results.Add(("privacy guard: default denylist flags common password manager titles, not ordinary ones", passed, detail));
+}
+{
+    var (passed, detail) = TestPrivacyGuardRedactsOverlappingPrivateWindow();
+    results.Add(("privacy guard: blacks out exactly the overlapping region of a private window, nothing else", passed, detail));
+}
+{
+    var (passed, detail) = TestPrivacyGuardIgnoresNonOverlappingPrivateWindow();
+    results.Add(("privacy guard: a private window entirely outside the captured region redacts nothing", passed, detail));
+}
+{
+    var (passed, detail) = TestBmpEncodeRoundTripsHeaderFields();
+    results.Add(("BMP encoder: header fields match width/height/pixel data length", passed, detail));
+}
 
 Console.WriteLine();
 Console.WriteLine("=== Test summary ===");
@@ -468,4 +512,132 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
     var result = gateway.ListSessions(ProcessRole.Tools, NewCorrelationId());
     var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
     return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestCaptureFullScreenHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:screen", new[] { "capture_full" }, RiskLevel.High)], isWindowsOverride: false);
+    var result = gateway.CaptureFullScreen(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestCaptureActiveWindowHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:screen", new[] { "capture_active_window" }, RiskLevel.High)], isWindowsOverride: false);
+    var result = gateway.CaptureActiveWindow(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestScreenActionsDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.CaptureFullScreen(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestOcrHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:vision", new[] { "ocr" }, RiskLevel.High)], isWindowsOverride: false);
+    var result = gateway.RecognizeText(ProcessRole.Tools, "/tmp/whatever.bmp", NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestOcrDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.RecognizeText(ProcessRole.Tools, "/tmp/whatever.bmp", NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestAccessibilityTreeHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:accessibility", new[] { "get_tree" }, RiskLevel.High)], isWindowsOverride: false);
+    var result = gateway.GetAccessibilityTree(ProcessRole.Tools, Environment.ProcessId, 3, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestAccessibilityTreeDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.GetAccessibilityTree(ProcessRole.Tools, Environment.ProcessId, 3, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestPrivacyGuardDetectsPasswordManagerTitles()
+{
+    var flagsKeePass = ScreenPrivacyGuard.IsPrivate("KeePass - vault.kdbx");
+    var flagsPassword = ScreenPrivacyGuard.IsPrivate("Enter your Password");
+    var ignoresOrdinary = !ScreenPrivacyGuard.IsPrivate("Windows PowerShell");
+    var ignoresNull = !ScreenPrivacyGuard.IsPrivate(null);
+
+    var ok = flagsKeePass && flagsPassword && ignoresOrdinary && ignoresNull;
+    return (ok, ok ? "" : $"KeePass={flagsKeePass} Password={flagsPassword} ordinary_ignored={ignoresOrdinary} null_ignored={ignoresNull}");
+}
+
+(bool, string) TestPrivacyGuardRedactsOverlappingPrivateWindow()
+{
+    // 4x4 buffer, all pixels set to a known non-black sentinel value.
+    const int width = 4, height = 4;
+    var pixels = new byte[width * height * 4];
+    for (var i = 0; i < pixels.Length; i += 4) { pixels[i] = 10; pixels[i + 1] = 20; pixels[i + 2] = 30; pixels[i + 3] = 255; }
+
+    // Private window covers the top-left 2x2 quadrant of the capture.
+    var windows = new List<(string, int, int, int, int)> { ("1Password", 0, 0, 2, 2) };
+    var redactedCount = ScreenPrivacyGuard.RedactPrivateWindows(pixels, width, height, captureLeft: 0, captureTop: 0, windows);
+
+    var topLeftBlack = pixels[0] == 0 && pixels[1] == 0 && pixels[2] == 0 && pixels[3] == 255;
+    var outsideUntouched = pixels[(2 * 4)] == 10 && pixels[(2 * 4) + 1] == 20 && pixels[(2 * 4) + 2] == 30; // pixel (2,0), outside the redacted quadrant
+
+    var ok = redactedCount == 1 && topLeftBlack && outsideUntouched;
+    return (ok, ok ? "" : $"redactedCount={redactedCount} topLeftBlack={topLeftBlack} outsideUntouched={outsideUntouched}");
+}
+
+(bool, string) TestPrivacyGuardIgnoresNonOverlappingPrivateWindow()
+{
+    const int width = 4, height = 4;
+    var pixels = new byte[width * height * 4];
+    for (var i = 0; i < pixels.Length; i += 4) { pixels[i] = 10; pixels[i + 1] = 20; pixels[i + 2] = 30; pixels[i + 3] = 255; }
+    var original = (byte[])pixels.Clone();
+
+    // Private window is entirely outside the captured region (far to the right).
+    var windows = new List<(string, int, int, int, int)> { ("Bitwarden", 1000, 1000, 50, 50) };
+    var redactedCount = ScreenPrivacyGuard.RedactPrivateWindows(pixels, width, height, captureLeft: 0, captureTop: 0, windows);
+
+    var unchanged = pixels.SequenceEqual(original);
+    var ok = redactedCount == 0 && unchanged;
+    return (ok, ok ? "" : $"redactedCount={redactedCount} unchanged={unchanged}");
+}
+
+(bool, string) TestBmpEncodeRoundTripsHeaderFields()
+{
+    const int width = 3, height = 2;
+    var pixels = new byte[width * height * 4];
+    for (var i = 0; i < pixels.Length; i++) pixels[i] = (byte)i;
+
+    var bmp = BmpEncoder.Encode(width, height, pixels);
+
+    var magicOk = bmp[0] == (byte)'B' && bmp[1] == (byte)'M';
+    var fileSize = BitConverter.ToInt32(bmp, 2);
+    var pixelDataOffset = BitConverter.ToInt32(bmp, 10);
+    var headerWidth = BitConverter.ToInt32(bmp, 18);
+    var headerHeight = BitConverter.ToInt32(bmp, 22);
+    var bitCount = BitConverter.ToInt16(bmp, 28);
+    var tail = bmp[pixelDataOffset..];
+
+    var ok = magicOk
+        && fileSize == bmp.Length
+        && pixelDataOffset == 54
+        && headerWidth == width
+        && headerHeight == -height // top-down DIB
+        && bitCount == 32
+        && tail.SequenceEqual(pixels);
+
+    return (ok, ok ? "" : $"magicOk={magicOk} fileSize={fileSize}/{bmp.Length} offset={pixelDataOffset} w={headerWidth} h={headerHeight} bits={bitCount} tailMatches={tail.SequenceEqual(pixels)}");
 }
