@@ -305,8 +305,13 @@ var unifiedSearchService = new UnifiedSearchService(fileSearchService, memorySto
 // output directory during local dev (dotnet run copies them there via
 // the solution build). A real installer (capability 263+) would resolve
 // these paths differently.
+//
+// The apphost has no extension on Linux but needs ".exe" on Windows —
+// confirmed by a real Win32Exception (193, ERROR_BAD_EXE_FORMAT) on a real Windows machine before this fix: without it, Process.Start tried to
+// launch "Auren.SessionAgent" (no extension), which Windows refuses to
+// treat as a valid executable at all.
 string ChildExe(string projectName) =>
-    Path.Combine(baseDir, "..", "..", "..", "..", projectName, "bin", "Debug", "net8.0", projectName);
+    Path.Combine(baseDir, "..", "..", "..", "..", projectName, "bin", "Debug", "net8.0", projectName + (OperatingSystem.IsWindows() ? ".exe" : ""));
 
 var exePaths = new Dictionary<ProcessRole, string>
 {
