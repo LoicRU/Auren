@@ -83,6 +83,14 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("volume actions: policy_denied without a grant, never reaches the platform check", passed, detail));
 }
 {
+    var (passed, detail) = TestPerAppVolumeActionsHonestOnNonWindows();
+    results.Add(("per-app volume list/set/mute: all honest platform_not_supported on non-Windows, none throws", passed, detail));
+}
+{
+    var (passed, detail) = TestPerAppVolumeActionsDeniedWithoutGrant();
+    results.Add(("per-app volume actions: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
     var (passed, detail) = TestPowerProfileActionsHonestOnNonWindows();
     results.Add(("power profile get/set: both honest platform_not_supported on non-Windows, none throws", passed, detail));
 }
@@ -421,6 +429,33 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
 {
     var (gateway, _, _) = NewStack([], isWindowsOverride: false);
     var result = gateway.GetMasterVolume(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestPerAppVolumeActionsHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack(
+    [
+        (ProcessRole.Tools, "windows:volume", new[] { "list_sessions", "set_session", "mute_session" }, RiskLevel.Medium)
+    ], isWindowsOverride: false);
+
+    var listResult = gateway.ListAudioSessions(ProcessRole.Tools, NewCorrelationId());
+    var setResult = gateway.SetSessionVolume(ProcessRole.Tools, Environment.ProcessId, 0.5f, NewCorrelationId());
+    var muteResult = gateway.SetSessionMute(ProcessRole.Tools, Environment.ProcessId, true, NewCorrelationId());
+
+    var ok = !listResult.Success && !setResult.Success && !muteResult.Success
+        && (listResult.Error?.StartsWith("platform_not_supported") ?? false)
+        && (setResult.Error?.StartsWith("platform_not_supported") ?? false)
+        && (muteResult.Error?.StartsWith("platform_not_supported") ?? false);
+
+    return (ok, ok ? "" : $"list={listResult.Error} set={setResult.Error} mute={muteResult.Error}");
+}
+
+(bool, string) TestPerAppVolumeActionsDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.ListAudioSessions(ProcessRole.Tools, NewCorrelationId());
     var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
     return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
 }
