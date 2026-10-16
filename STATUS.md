@@ -1,15 +1,15 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.16** · **Tests : 9/10 suites vertes** (seul échec :
+**Version : v3.17** · **Tests : 9/10 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
-~76 / 326 (~23 %) + 119-130 (Google) confirmé en conditions 100% réelles
+~79 / 326 (~24 %) + 119-130 (Google) confirmé en conditions 100% réelles
 sur une vraie machine le 2026-10-16 (Microsoft reste optionnel/non configuré) +
-086/087/091/092 (Windows natif, premier lot) codé et testé le
-2026-10-16, partiellement vérifié en conditions réelles dans ce bac à
-sable (process réels), reste la partie Win32 pure (fenêtre active, focus,
-lock/sleep/restart/shutdown) à confirmer sur une vraie machine sur sa vraie machine
-Windows.**
+086-092 (Windows natif, 7 des 14 capacités du groupe 083-096) codées et
+testées le 2026-10-16, process réels déjà vérifiés dans ce bac à sable ;
+tout le reste (fenêtre active, focus, fenêtres/écrans, volume,
+alimentation) dégrade honnêtement en `platform_not_supported` ici faute
+de Windows, et reste à confirmer sur une vraie machine sur sa vraie machine.**
 Détail historique, bugs et décisions : voir `README.md`.
 
 ## Terminé
@@ -24,7 +24,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Fichiers | 097-103 |
 | Outils dev | 111-115, 117 |
 | Email/calendrier, OAuth + lecture/écriture (119-130) | code complet et testé ; voir section dédiée ci-dessous |
-| Windows natif, premier lot (086, 087, 091, 092) | code complet et testé ; voir section dédiée ci-dessous |
+| Windows natif (086-092) | code complet et testé ; voir section dédiée ci-dessous |
 
 ## Testé sur une vraie machine (machine réelle)
 - Ollama local (palier `local-ollama`) : OK
@@ -45,7 +45,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 | Bloc | Pourquoi |
 |---|---|
 | Audio / voix (034-051) | pas de micro/matériel dans le bac à sable |
-| Windows natif, reste du lot (083-085, 088-090, 093-096) | 086/087/091/092 faits (voir section dédiée) ; reste vision écran/OCR/redaction (083-085), gestion fenêtres/multi-écrans/volume/alimentation (088-090) et sécurité avancée (Privilege Broker, Windows Hello, Secure Desktop, multi-session, 093-096) |
+| Windows natif, reste du lot (083-085, 093-096) | 086-092 faits (voir section dédiée) ; reste vision écran/OCR/redaction (083-085) et sécurité avancée (Privilege Broker, Windows Hello, Secure Desktop, multi-session, 093-096). Aussi : volume par application (pas seulement global, 089) |
 | Navigateur automatisé (104-110) | pas de paquet d'automatisation |
 | Analyse de code AST (116, 118) | demande Roslyn (NuGet bloqué ici) |
 | Mémoire sémantique (071, 080) | demande des embeddings |
@@ -67,13 +67,16 @@ comme un fait durable du bac à sable.
 1. **Email/calendrier Google (119-130)** : fait et confirmé en
    conditions 100% réelles sur une vraie machine (2026-10-16). Microsoft reste
    optionnel, pas encore configuré côté utilisateur.
-2. **Windows natif (083-096)** : 086/087/091/092 faits (voir section
-   dédiée). Reste à tester sur une vraie machine sur sa vraie machine Windows
-   (fenêtre active, focus, lock/sleep/restart/shutdown — la partie
-   `System.Diagnostics.Process` de 087/092 est elle déjà vérifiée pour de
-   vrai dans ce bac à sable). Puis continuer avec 088-090 (gestion
-   fenêtres/multi-écrans, volume, alimentation), 093-096 (sécurité) et
-   083-085 (vision écran, OCR, redaction).
+2. **Windows natif (083-096)** : 086-092 faits (voir section dédiée).
+   Reste à tester sur une vraie machine sur sa vraie machine Windows (fenêtre active,
+   focus, fenêtres/écrans, volume global, profil d'alimentation — la
+   partie `System.Diagnostics.Process` de 087/092 est elle déjà vérifiée
+   pour de vrai dans ce bac à sable). Priorité particulière sur 089
+   (volume) : c'est la seule partie totalement invérifiable ici, à
+   confirmer en premier avant d'ajouter le contrôle par application. Puis
+   continuer avec 093-096 (sécurité : Privilege Broker, Windows Hello,
+   Secure Desktop, multi-session) et 083-085 (vision écran, OCR,
+   redaction).
 3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
@@ -121,19 +124,34 @@ plante sur un cas de cancellation réseau propre à ce bac à sable
 (connexion à un port fermé qui expire au lieu d'être refusée) —
 confirmé pré-existant via `git stash`, documenté dans l'audit.
 
-## Windows natif — premier lot (2026-10-16, nouveau projet `Auren.Windows`)
+## Windows natif — 086-092 (2026-10-16, nouveau projet `Auren.Windows`)
 
 Capacités **086** (détection fenêtre active), **087** (ouverture/focus/
-fermeture d'application), **091** (verrouillage/veille/redémarrage/
-arrêt) et **092** (inspection/arrêt sécurisé de processus) — les plus
-mécaniques du groupe 083-096 (manuel section "Windows"), choisies en
-premier pour éviter la complexité COM du contrôle de volume (089) et les
-enjeux de sécurité profonds de 093-096 (Privilege Broker, Windows Hello,
-Secure Desktop, multi-session), traités séparément plus tard. Nouveau
-projet `src/Auren.Windows/` + `tests/Auren.Windows.Tests/` (11/11 verts),
-câblé dans `Auren.AcceptanceRunner` (9e suite) et dans
-`Auren.Core/Program.cs` (grants `windows:window`/`windows:power`/
-`windows:process` + bloc de démo).
+fermeture d'application), **088** (gestion fenêtres et multi-écrans),
+**089** (contrôle volume — **global uniquement**, voir plus bas),
+**090** (profils d'alimentation Gaming/Work/Idle), **091**
+(verrouillage/veille/redémarrage/arrêt) et **092** (inspection/arrêt
+sécurisé de processus) — 7 des 14 capacités du groupe 083-096 (manuel
+section "Windows"). Restent 093-096 (Privilege Broker, Windows Hello,
+Secure Desktop, multi-session) et 083-085 (vision écran, OCR, redaction),
+traités séparément plus tard. Nouveau projet `src/Auren.Windows/` +
+`tests/Auren.Windows.Tests/` (19/19 verts), câblé dans
+`Auren.AcceptanceRunner` (9e suite) et dans `Auren.Core/Program.cs`
+(grants `windows:window`/`windows:display`/`windows:volume`/
+`windows:power`/`windows:process` + bloc de démo).
+
+**089 (volume), portée volontairement réduite** : seul le volume global
+est fait pour ce premier passage. Le contrôle par application
+(`IAudioSessionManager2`/`IAudioSessionEnumerator`/`IAudioSessionControl2`/
+`ISimpleAudioVolume`) ajouterait trois interfaces COM de plus, donc trois
+fois plus de risque d'erreur d'ordre de vtable — et contrairement au
+reste de ce projet, **rien dans `MasterVolumeInterop` n'est vérifiable
+dans ce bac à sable Linux**, même pas le chemin `platform_not_supported`
+ne prouve que le chemin Windows réel fonctionne (les GUIDs et l'ordre des
+méthodes COM viennent de mémoire des en-têtes Windows, jamais exécutés
+ici). Priorité : confirmer sur une vraie machine que `GetMasterVolume`/
+`SetMasterVolume`/`SetMasterMute` fonctionnent réellement avant d'ajouter
+le contrôle par application.
 
 - `WindowInterop` / `SystemPowerInterop` : P/Invoke direct vers
   user32.dll / powrprof.dll / advapi32.dll (pas de SDK, NuGet bloqué ici),
@@ -158,27 +176,54 @@ câblé dans `Auren.AcceptanceRunner` (9e suite) et dans
   si demandé explicitement — jamais l'inverse ; testé explicitement
   (`allowForce=false` sur un process sans fenêtre principale ne le tue
   pas).
-- Sur système non-Windows, les méthodes purement Win32 (fenêtre active,
-  focus, lock/sleep/restart/shutdown) retournent un échec honnête
-  `platform_not_supported` plutôt que de planter ou prétendre avoir
-  réussi — vérifié par exécution réelle dans ce bac à sable : `active
-  window: success=False ... platform_not_supported`, alors que `process
-  list: success=True count=59` et `open+terminate round-trip:
-  success=True forced=True` fonctionnent réellement ici aussi.
-- `Lock`/`Sleep`/`Restart`/`Shutdown` ne sont **jamais** appelés
+- `WindowManagementInterop` (088) : `EnumWindows`/`EnumDisplayMonitors`/
+  `MoveWindow` via P/Invoke direct ; ne liste que les fenêtres avec un
+  titre non vide (le reste est presque toujours des fenêtres utilitaires
+  internes à l'OS).
+- `MasterVolumeInterop` (089, volume global) : interop COM minimal vers
+  l'API Core Audio (`IMMDeviceEnumerator` -> `IMMDevice` ->
+  `IAudioEndpointVolume`), activé via `Type.GetTypeFromCLSID` +
+  `Activator.CreateInstance` plutôt qu'un `CoCreateInstance` P/Invoke
+  manuel — pattern .NET standard pour l'activation COM, évite la gestion
+  manuelle de pointeurs. Vtables déclarés dans l'ordre exact des en-têtes
+  Windows (mmdeviceapi.h/endpointvolume.h) avec des méthodes placeholder
+  pour les slots non appelés.
+- `PowerProfileInterop` (090) : `PowerSetActiveScheme`/
+  `PowerGetActiveScheme` (powrprof.dll) mappés sur les 3 GUIDs de schémas
+  d'alimentation standards Windows (Performances élevées/Équilibré/
+  Économie d'énergie) plutôt qu'un schéma personnalisé — décision prise le 2026-10-16.
+- Sur système non-Windows, toutes les méthodes purement Win32/COM
+  (fenêtre active, focus, fenêtres/écrans, volume, alimentation)
+  retournent un échec honnête `platform_not_supported` plutôt que de
+  planter ou prétendre avoir réussi — vérifié par exécution réelle dans
+  ce bac à sable pour 086/087/091 et, nouveau dans ce lot, pour
+  088/089/090 aussi : `real window list: success=False ...
+  platform_not_supported`, `real monitor list: success=False ...`, `real
+  master volume: success=False ...`, `real active power profile:
+  success=False ...` — tous confirmés sans exception. `process list:
+  success=True count=73` et `open+terminate round-trip: success=True
+  forced=True` continuent de fonctionner réellement ici aussi.
+- `Lock`/`Sleep`/`Restart`/`Shutdown` (091) et, nouveau dans ce lot,
+  `MoveApplicationWindow`/`SetMasterVolume`/`SetMasterMute`/
+  `SetPowerProfile` (088/089/090) ne sont **jamais** appelés
   automatiquement dans le bloc de démo de `Program.cs` — même règle que
-  `send_email`/`create_event` pour l'email/calendrier : un vrai
-  redémarrage ou une vraie mise en veille à chaque `dotnet run` serait un
-  effet de bord inacceptable, pas une démo.
+  `send_email`/`create_event` pour l'email/calendrier : déplacer une
+  vraie fenêtre, changer le volume ou le plan d'alimentation réel de
+  l'utilisateur à chaque `dotnet run` serait un effet de bord inacceptable, pas
+  une démo. Seules les actions de lecture (`list`/`get`) sont démontrées
+  automatiquement.
 
 **Reste à faire pour une vérification 100% réelle** : l'utilisateur doit lancer
 `dotnet run --project src/Auren.Core` sur sa vraie machine Windows et
-confirmer que `active window` et le focus fonctionnent (déjà vérifié
-honnêtement en échec ici faute de Windows) ; `list`/`open`/`terminate`
-processus sont eux déjà vérifiés pour de vrai dans ce bac à sable.
-`Lock`/`Sleep`/`Restart`/`Shutdown` ne sont pas démontrés automatiquement
-(effets de bord réels) — à tester manuellement par l'utilisateur s'il le souhaite,
-pas via le programme de démo.
+confirmer que `active window`, `focus`, `window list`, `monitor list`,
+`master volume` et `active power profile` fonctionnent (tous déjà
+vérifiés honnêtement en échec ici faute de Windows) ; `list`/`open`/
+`terminate` processus sont eux déjà vérifiés pour de vrai dans ce bac à
+sable. Les actions d'écriture (`Lock`/`Sleep`/`Restart`/`Shutdown`,
+`MoveApplicationWindow`, `SetMasterVolume`/`SetMasterMute`,
+`SetPowerProfile`) ne sont pas démontrées automatiquement (effets de
+bord réels) — à tester manuellement par l'utilisateur s'il le souhaite, pas via
+le programme de démo.
 
 ## Email/calendrier — scaffolding OAuth (2026-10-13, nouveau projet `Auren.EmailCalendar`)
 
@@ -291,10 +336,16 @@ possible ici (hors de portée du bac à sable, voir plus haut).
 - **Voix/audio (034-051)** : décision prise — whisper.cpp + Piper,
   local/offline, rien à créer côté utilisateur pour l'instant (voir
   `docs/setup-manual.md`, section 2).
-- **Windows natif (086/087/091/092)** : rien à configurer — lancer
+- **Windows natif (086-092)** : rien à configurer — lancer
   `dotnet run --project src/Auren.Core` sur sa machine Windows et vérifier
-  dans les logs que `active window` et `focus` réussissent pour de vrai
-  (ils échouent honnêtement en `platform_not_supported` dans ce bac à
-  sable Linux). `Lock`/`Sleep`/`Restart`/`Shutdown` ne sont pas démontrés
-  automatiquement (effets de bord réels sur sa machine) ; à tester
-  manuellement s'il le souhaite.
+  dans les logs que `active window`, `focus`, `window list`,
+  `monitor list`, `master volume` et `active power profile` réussissent
+  pour de vrai (ils échouent tous honnêtement en `platform_not_supported`
+  dans ce bac à sable Linux). Priorité sur `master volume` (089) : c'est
+  la seule partie jamais exécutée nulle part avant lui, les GUIDs et
+  l'ordre des méthodes COM n'ont pas pu être vérifiés ici — si ça échoue
+  avec un message `core_audio_error`, renvoyer le message exact pour
+  corriger. `Lock`/`Sleep`/`Restart`/`Shutdown`,
+  `MoveApplicationWindow`/`SetMasterVolume`/`SetMasterMute`/
+  `SetPowerProfile` ne sont pas démontrés automatiquement (effets de bord
+  réels sur sa machine) ; à tester manuellement s'il le souhaite.
