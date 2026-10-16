@@ -153,6 +153,7 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "windows:process", ["list", "ter
 // provider API keys (LLM cloud, STT/TTS providers, etc.) will live here
 // instead of config files, once those integrations exist.
 var secretsDir = Path.Combine(baseDir, "secrets");
+Directory.CreateDirectory(secretsDir);
 var protector = MasterKeyProtectorFactory.Create(secretsDir, logger);
 var keyRing = new KeyRing(Path.Combine(secretsDir, "keyring.json"), protector, logger);
 var vault = new SecretsVault(Path.Combine(secretsDir, "vault.json"), keyRing, logger, policy, auditLog);
