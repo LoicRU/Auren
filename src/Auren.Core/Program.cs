@@ -145,7 +145,7 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "vault:emailcal/*", ["read", "wr
 // lock) passent sous ce même grant.
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:window", ["get_active", "open", "focus", "close"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:display", ["list_windows", "list_monitors", "move_window"], RiskLevel.High, "system:bootstrap");
-policy.GrantPermanent(ProcessRole.SessionAgent, "windows:volume", ["get", "set", "mute"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:volume", ["get", "set", "mute", "list_sessions", "set_session", "mute_session"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:power", ["lock", "sleep", "restart", "shutdown", "get_profile", "set_profile"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:process", ["list", "terminate"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:privilege_broker", ["elevate"], RiskLevel.High, "system:bootstrap");
@@ -835,6 +835,15 @@ logger.Info(
 var masterVolume = windowsNativeGateway.GetMasterVolume(ProcessRole.SessionAgent, windowsCorrelationId);
 logger.Info(
     $"Windows native demo -> real master volume: success={masterVolume.Success} level={masterVolume.Level} muted={masterVolume.Muted} error={masterVolume.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
+
+// 089, partie volume par application, ajoutée le 2026-10-16 après
+// confirmation réelle du volume global — lecture seule ici aussi
+// (SetSessionVolume/SetSessionMute jamais appelés automatiquement, même
+// règle que SetMasterVolume/SetMasterMute plus haut).
+var audioSessions = windowsNativeGateway.ListAudioSessions(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real per-app audio sessions: success={audioSessions.Success} count={audioSessions.Sessions?.Count ?? 0} error={audioSessions.Error ?? "none"} (expected platform_not_supported outside Windows).",
     windowsCorrelationId);
 
 var powerProfile = windowsNativeGateway.GetPowerProfile(ProcessRole.SessionAgent, windowsCorrelationId);

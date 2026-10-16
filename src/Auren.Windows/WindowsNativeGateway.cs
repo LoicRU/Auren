@@ -327,6 +327,105 @@ public sealed class WindowsNativeGateway
         }
     }
 
+    // ---- 089: volume par application ----
+
+    public AudioSessionListResult ListAudioSessions(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, VolumeResource, "list_sessions", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new AudioSessionListResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, VolumeResource, "list_sessions", false, "platform_not_supported", correlationId);
+            return new AudioSessionListResult { Success = false, Error = "platform_not_supported: per-app volume needs the Core Audio session COM API" };
+        }
+
+        try
+        {
+            var items = PerAppVolumeInterop.ListSessions()
+                .Select(s =>
+                {
+                    string? name = null;
+                    try { name = Process.GetProcessById(s.ProcessId).ProcessName; }
+                    catch { /* exited between enumeration and lookup — still report the session */ }
+                    return new AudioSessionInfo { ProcessId = s.ProcessId, ProcessName = name, Level = s.Level, Muted = s.Muted };
+                })
+                .ToList();
+
+            Receipt(caller, VolumeResource, "list_sessions", true, $"count={items.Count}", correlationId);
+            return new AudioSessionListResult { Success = true, Sessions = items };
+        }
+        catch (Exception ex)
+        {
+            Receipt(caller, VolumeResource, "list_sessions", false, ex.Message, correlationId);
+            return new AudioSessionListResult { Success = false, Error = $"core_audio_error: {ex.Message}" };
+        }
+    }
+
+    public VolumeResult SetSessionVolume(ProcessRole caller, int processId, float level, string correlationId)
+    {
+        var decision = Authorize(caller, VolumeResource, "set_session", RiskLevel.Medium, correlationId);
+        if (!decision.Allowed)
+            return new VolumeResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, VolumeResource, "set_session", false, "platform_not_supported", correlationId);
+            return new VolumeResult { Success = false, Error = "platform_not_supported: per-app volume needs the Core Audio session COM API" };
+        }
+
+        try
+        {
+            var clamped = Math.Clamp(level, 0f, 1f);
+            var (found, ok) = PerAppVolumeInterop.SetSessionVolume(processId, clamped);
+            if (!found)
+            {
+                Receipt(caller, VolumeResource, "set_session", false, "session_not_found", correlationId);
+                return new VolumeResult { Success = false, ProcessId = processId, Error = "session_not_found" };
+            }
+
+            Receipt(caller, VolumeResource, "set_session", ok, ok ? $"pid={processId} level={clamped:F2}" : "set_failed", correlationId);
+            return new VolumeResult { Success = ok, ProcessId = processId, Level = ok ? clamped : null, Error = ok ? null : "set_failed" };
+        }
+        catch (Exception ex)
+        {
+            Receipt(caller, VolumeResource, "set_session", false, ex.Message, correlationId);
+            return new VolumeResult { Success = false, ProcessId = processId, Error = $"core_audio_error: {ex.Message}" };
+        }
+    }
+
+    public VolumeResult SetSessionMute(ProcessRole caller, int processId, bool mute, string correlationId)
+    {
+        var decision = Authorize(caller, VolumeResource, "mute_session", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new VolumeResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, VolumeResource, "mute_session", false, "platform_not_supported", correlationId);
+            return new VolumeResult { Success = false, Error = "platform_not_supported: per-app volume needs the Core Audio session COM API" };
+        }
+
+        try
+        {
+            var (found, ok) = PerAppVolumeInterop.SetSessionMute(processId, mute);
+            if (!found)
+            {
+                Receipt(caller, VolumeResource, "mute_session", false, "session_not_found", correlationId);
+                return new VolumeResult { Success = false, ProcessId = processId, Error = "session_not_found" };
+            }
+
+            Receipt(caller, VolumeResource, "mute_session", ok, ok ? $"pid={processId} muted={mute}" : "set_failed", correlationId);
+            return new VolumeResult { Success = ok, ProcessId = processId, Muted = ok ? mute : null, Error = ok ? null : "set_failed" };
+        }
+        catch (Exception ex)
+        {
+            Receipt(caller, VolumeResource, "mute_session", false, ex.Message, correlationId);
+            return new VolumeResult { Success = false, ProcessId = processId, Error = $"core_audio_error: {ex.Message}" };
+        }
+    }
+
     // ---- 090: profils d'alimentation ----
 
     public PowerProfileResult SetPowerProfile(ProcessRole caller, PowerProfile profile, string correlationId)

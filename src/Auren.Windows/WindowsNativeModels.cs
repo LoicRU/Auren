@@ -90,6 +90,23 @@ public sealed record VolumeResult
     public required bool Success { get; init; }
     public float? Level { get; init; }
     public bool? Muted { get; init; }
+    /// <summary>Non-null uniquement pour les résultats de volume par application (089) ; null pour le volume global.</summary>
+    public int? ProcessId { get; init; }
+    public string? Error { get; init; }
+}
+
+public sealed record AudioSessionInfo
+{
+    public required int ProcessId { get; init; }
+    public string? ProcessName { get; init; }
+    public required float Level { get; init; }
+    public required bool Muted { get; init; }
+}
+
+public sealed record AudioSessionListResult
+{
+    public required bool Success { get; init; }
+    public IReadOnlyList<AudioSessionInfo>? Sessions { get; init; }
     public string? Error { get; init; }
 }
 
