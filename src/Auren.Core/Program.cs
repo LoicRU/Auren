@@ -859,17 +859,73 @@ logger.Info(
     windowsCorrelationId);
 
 // Capacités 083/084/085 (capture d'écran contrôlée, OCR, arbre
-// d'accessibilité, redaction des zones privées) sont câblées
-// (grants ci-dessus + WindowsNativeGateway.CaptureFullScreen/
-// CaptureActiveWindow/RecognizeText/GetAccessibilityTree) mais JAMAIS
-// appelées ici automatiquement, contrairement au reste de ce bloc.
-// Une capture d'écran dumperait littéralement tout ce qui est visible
-// sur le bureau réel de l'utilisateur (emails ouverts, messages, etc.) à chaque
-// `dotnet run` — un effet de bord bien plus intrusif que lire une
-// liste de fenêtres ou l'état du bureau interactif, même règle de
-// prudence que RunElevated/RequestSensitiveActionVerification plus
-// haut, mais appliquée ici même à une action "en lecture". À tester
-// manuellement par l'utilisateur s'il le souhaite.
+// d'accessibilité, redaction des zones privées) sont câblées (grants
+// ci-dessus + WindowsNativeGateway.CaptureFullScreen/CaptureActiveWindow/
+// RecognizeText/GetAccessibilityTree) mais jamais déclenchées
+// automatiquement, contrairement au reste de ce bloc : une capture
+// d'écran dumperait littéralement tout ce qui est visible sur le bureau
+// réel de l'utilisateur (emails ouverts, messages, etc.) à chaque `dotnet run` —
+// un effet de bord bien plus intrusif que lire une liste de fenêtres ou
+// l'état du bureau interactif. Même consentement explicite que le code
+// OAuth Google plus haut (Console.ReadLine, saute si vide) plutôt qu'un
+// déclenchement silencieux.
+Console.Write("Tester capture d'ecran + OCR + arbre d'accessibilite reels (083-085) ? Tape 'oui' puis Entree, ou Entree seule pour sauter : ");
+var visionConsent = Console.ReadLine();
+if (!string.IsNullOrWhiteSpace(visionConsent) && visionConsent.Trim().Equals("oui", StringComparison.OrdinalIgnoreCase))
+{
+    var fullScreenCapture = windowsNativeGateway.CaptureFullScreen(ProcessRole.SessionAgent, windowsCorrelationId);
+    logger.Info(
+        $"Vision demo -> capture plein ecran: success={fullScreenCapture.Success} {fullScreenCapture.Width}x{fullScreenCapture.Height} redacted={fullScreenCapture.RedactedRegionCount} error={fullScreenCapture.Error ?? "none"}.",
+        windowsCorrelationId);
+
+    string? fullScreenPath = null;
+    if (fullScreenCapture.Success && fullScreenCapture.Bmp is not null)
+    {
+        fullScreenPath = Path.Combine(filesWorkspaceDir, "vision-demo-fullscreen.bmp");
+        File.WriteAllBytes(fullScreenPath, fullScreenCapture.Bmp);
+        logger.Info($"Vision demo -> capture plein ecran ecrite sur disque: {fullScreenPath} ({fullScreenCapture.Bmp.Length} octets).", windowsCorrelationId);
+    }
+
+    var activeWindowCapture = windowsNativeGateway.CaptureActiveWindow(ProcessRole.SessionAgent, windowsCorrelationId);
+    logger.Info(
+        $"Vision demo -> capture fenetre active: success={activeWindowCapture.Success} {activeWindowCapture.Width}x{activeWindowCapture.Height} error={activeWindowCapture.Error ?? "none"}.",
+        windowsCorrelationId);
+
+    string? activeWindowPath = null;
+    if (activeWindowCapture.Success && activeWindowCapture.Bmp is not null)
+    {
+        activeWindowPath = Path.Combine(filesWorkspaceDir, "vision-demo-active-window.bmp");
+        File.WriteAllBytes(activeWindowPath, activeWindowCapture.Bmp);
+        logger.Info($"Vision demo -> capture fenetre active ecrite sur disque: {activeWindowPath} ({activeWindowCapture.Bmp.Length} octets).", windowsCorrelationId);
+    }
+
+    var ocrImagePath = activeWindowPath ?? fullScreenPath;
+    if (ocrImagePath is not null)
+    {
+        var ocrResult = windowsNativeGateway.RecognizeText(ProcessRole.SessionAgent, ocrImagePath, windowsCorrelationId);
+        var preview = ocrResult.FullText is { Length: > 0 } text ? (text.Length > 80 ? text[..80] + "..." : text) : "(vide)";
+        logger.Info(
+            $"Vision demo -> OCR sur '{Path.GetFileName(ocrImagePath)}': success={ocrResult.Success} lines={ocrResult.Lines?.Count ?? 0} preview=\"{preview}\" error={ocrResult.Error ?? "none"}.",
+            windowsCorrelationId);
+    }
+
+    var activeWindowInfo = windowsNativeGateway.GetActiveWindow(ProcessRole.SessionAgent, windowsCorrelationId);
+    if (activeWindowInfo.Success && activeWindowInfo.ProcessId != 0)
+    {
+        var accessibilityResult = windowsNativeGateway.GetAccessibilityTree(ProcessRole.SessionAgent, activeWindowInfo.ProcessId, maxDepth: 3, windowsCorrelationId);
+        logger.Info(
+            $"Vision demo -> arbre d'accessibilite de '{activeWindowInfo.Title}': success={accessibilityResult.Success} root={accessibilityResult.Root?.Name} enfantsRacine={accessibilityResult.Root?.Children?.Count ?? 0} error={accessibilityResult.Error ?? "none"}.",
+            windowsCorrelationId);
+    }
+    else
+    {
+        logger.Warn("Vision demo -> impossible de recuperer la fenetre active pour l'arbre d'accessibilite.", windowsCorrelationId);
+    }
+}
+else
+{
+    logger.Info("Vision demo (083-085) -> saute (reponse vide ou differente de 'oui').", windowsCorrelationId);
+}
 
 // Demo: capabilities 097/099/100/101/102, real file operations — not
 // simulated. Write, overwrite (proving backup-before-modify), attempt a
