@@ -41,6 +41,7 @@ if (buildResult.ExitCode == 0)
         ("Auren.DevTools.Tests", "tests/Auren.DevTools.Tests/bin/Debug/net8.0/Auren.DevTools.Tests.dll"),
         ("Auren.Onboarding.Tests", "tests/Auren.Onboarding.Tests/bin/Debug/net8.0/Auren.Onboarding.Tests.dll"),
         ("Auren.EmailCalendar.Tests", "tests/Auren.EmailCalendar.Tests/bin/Debug/net8.0/Auren.EmailCalendar.Tests.dll"),
+        ("Auren.Windows.Tests", "tests/Auren.Windows.Tests/bin/Debug/net8.0/Auren.Windows.Tests.dll"),
     ];
 
     foreach (var (name, relativePath) in suiteDlls)
