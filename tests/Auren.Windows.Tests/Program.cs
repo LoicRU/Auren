@@ -58,6 +58,38 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     var (passed, detail) = TestTerminateUnknownProcessIdFailsCleanly();
     results.Add(("terminate process: an unknown pid fails cleanly as process_not_found, no exception", passed, detail));
 }
+{
+    var (passed, detail) = TestListWindowsHonestOnNonWindows();
+    results.Add(("list windows: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestListMonitorsHonestOnNonWindows();
+    results.Add(("list monitors: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestMoveWindowHonestOnNonWindows();
+    results.Add(("move window: honest platform_not_supported on non-Windows", passed, detail));
+}
+{
+    var (passed, detail) = TestDisplayActionsDeniedWithoutGrant();
+    results.Add(("display actions: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestVolumeActionsHonestOnNonWindows();
+    results.Add(("volume get/set/mute: all honest platform_not_supported on non-Windows, none throws", passed, detail));
+}
+{
+    var (passed, detail) = TestVolumeActionsDeniedWithoutGrant();
+    results.Add(("volume actions: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
+{
+    var (passed, detail) = TestPowerProfileActionsHonestOnNonWindows();
+    results.Add(("power profile get/set: both honest platform_not_supported on non-Windows, none throws", passed, detail));
+}
+{
+    var (passed, detail) = TestPowerProfileActionsDeniedWithoutGrant();
+    results.Add(("power profile actions: policy_denied without a grant, never reaches the platform check", passed, detail));
+}
 
 Console.WriteLine();
 Console.WriteLine("=== Test summary ===");
@@ -255,5 +287,89 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
     const int implausiblePid = 2_000_000_000;
     var result = gateway.TerminateProcess(ProcessRole.Tools, implausiblePid, allowForce: true, NewCorrelationId());
     var ok = !result.Success && result.Error == "process_not_found";
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestListWindowsHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:display", new[] { "list_windows" }, RiskLevel.Low)], isWindowsOverride: false);
+    var result = gateway.ListWindows(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestListMonitorsHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:display", new[] { "list_monitors" }, RiskLevel.Low)], isWindowsOverride: false);
+    var result = gateway.ListMonitors(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestMoveWindowHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:display", new[] { "move_window" }, RiskLevel.Medium)], isWindowsOverride: false);
+    var result = gateway.MoveApplicationWindow(ProcessRole.Tools, Environment.ProcessId, 0, 0, 800, 600, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("platform_not_supported") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestDisplayActionsDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.ListWindows(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestVolumeActionsHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack(
+    [
+        (ProcessRole.Tools, "windows:volume", new[] { "get", "set", "mute" }, RiskLevel.Medium)
+    ], isWindowsOverride: false);
+
+    var getResult = gateway.GetMasterVolume(ProcessRole.Tools, NewCorrelationId());
+    var setResult = gateway.SetMasterVolume(ProcessRole.Tools, 0.5f, NewCorrelationId());
+    var muteResult = gateway.SetMasterMute(ProcessRole.Tools, true, NewCorrelationId());
+
+    var ok = !getResult.Success && !setResult.Success && !muteResult.Success
+        && (getResult.Error?.StartsWith("platform_not_supported") ?? false)
+        && (setResult.Error?.StartsWith("platform_not_supported") ?? false)
+        && (muteResult.Error?.StartsWith("platform_not_supported") ?? false);
+
+    return (ok, ok ? "" : $"get={getResult.Error} set={setResult.Error} mute={muteResult.Error}");
+}
+
+(bool, string) TestVolumeActionsDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.GetMasterVolume(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
+    return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
+}
+
+(bool, string) TestPowerProfileActionsHonestOnNonWindows()
+{
+    var (gateway, _, _) = NewStack(
+    [
+        (ProcessRole.Tools, "windows:power", new[] { "get_profile", "set_profile" }, RiskLevel.Medium)
+    ], isWindowsOverride: false);
+
+    var getResult = gateway.GetPowerProfile(ProcessRole.Tools, NewCorrelationId());
+    var setResult = gateway.SetPowerProfile(ProcessRole.Tools, PowerProfile.Work, NewCorrelationId());
+
+    var ok = !getResult.Success && !setResult.Success
+        && (getResult.Error?.StartsWith("platform_not_supported") ?? false)
+        && (setResult.Error?.StartsWith("platform_not_supported") ?? false);
+
+    return (ok, ok ? "" : $"get={getResult.Error} set={setResult.Error}");
+}
+
+(bool, string) TestPowerProfileActionsDeniedWithoutGrant()
+{
+    var (gateway, _, _) = NewStack([], isWindowsOverride: false);
+    var result = gateway.GetPowerProfile(ProcessRole.Tools, NewCorrelationId());
+    var ok = !result.Success && (result.Error?.StartsWith("policy_denied") ?? false);
     return (ok, ok ? "" : $"Success={result.Success} Error={result.Error}");
 }
