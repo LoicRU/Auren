@@ -1,18 +1,22 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.19** · **Tests : 9/10 suites vertes** (seul échec :
+**Version : v3.20** · **Tests : 9/10 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
 ~83 / 326 (~25 %) + 119-130 (Google) confirmé en conditions 100% réelles
 sur une vraie machine + 086-096, le groupe Windows natif complet sauf vision écran
-(083-085) : 086-092 confirmées en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 (y compris 089/volume via COM, invérifiable
-depuis ce bac à sable, qui a fonctionné du premier coup) ; 093-096
-(Privilege Broker, Windows Hello, Secure Desktop, multi-session) codées
-et testées le même jour, lecture seule (095/096) vérifiée honnêtement en
-`platform_not_supported` ici faute de Windows, reste à confirmer sur une vraie machine. 4 vrais bugs de portabilité trouvés et corrigés pendant la session
-de test 086-092 (voir section dédiée) : `sqlite3.dll` absent de Windows,
-dossier `secrets/` jamais créé, exécutable enfant sans `.exe`, et
-`global.json` trop strict pour accepter le SDK réellement installé sur une vraie machine.**
+(083-085), **tout confirmé en conditions 100% réelles sur une vraie machine Windows le 2026-10-16** : 086-092 (y compris 089/volume via COM,
+invérifiable depuis ce bac à sable, qui a fonctionné du premier coup) et
+095/096 (lecture seule, les seules parties de 093-096 démontrées
+automatiquement) — `real desktop state: success=True desktop=Default`,
+`real session list: success=True count=2`. 093 (Privilege Broker) et 094
+(Windows Hello) restent non démontrés automatiquement (vrai prompt UAC /
+vraie demande biométrique) — code et tests en isolation faits, pas
+encore déclenchés pour de vrai par l'utilisateur, optionnel. 4 vrais bugs de
+portabilité trouvés et corrigés pendant la session de test 086-092 (voir
+section dédiée) : `sqlite3.dll` absent de Windows, dossier `secrets/`
+jamais créé, exécutable enfant sans `.exe`, et `global.json` trop strict
+pour accepter le SDK réellement installé sur une vraie machine.**
 Détail historique, bugs et décisions : voir `README.md`.
 
 ## Terminé
@@ -58,6 +62,14 @@ Détail historique, bugs et décisions : voir `README.md`.
   forced=True`. Les 7 capacités 086-092 sont maintenant confirmées en
   conditions réelles, pas seulement testées en isolation ou dégradées
   honnêtement.
+- **Windows natif (095/096), 2026-10-16, même run complet.** Même
+  programme (`dotnet run --project src/Auren.Core` jusqu'à "Core running.
+  Press Ctrl+C to stop.", sans crash) a aussi confirmé pour de vrai :
+  `real desktop state: success=True desktop=Default secureOrLocked=False`
+  et `real session list: success=True count=2`. 093 (Privilege Broker,
+  vrai prompt UAC) et 094 (Windows Hello, vraie demande biométrique)
+  restent volontairement non démontrés automatiquement — à tester
+  manuellement par l'utilisateur s'il le souhaite.
 
 ## Bloqué (honnêtement hors de portée sans aide)
 | Bloc | Pourquoi |
@@ -85,12 +97,13 @@ comme un fait durable du bac à sable.
 1. **Email/calendrier Google (119-130)** : fait et confirmé en
    conditions 100% réelles sur une vraie machine (2026-10-16). Microsoft reste
    optionnel, pas encore configuré côté utilisateur.
-2. **Windows natif (083-096)** : 086-092 confirmés en conditions 100%
-   réelles sur une vraie machine (2026-10-16, voir section dédiée). 093-096 codés et
-   testés le même jour, reste à confirmer `desktop state`/`session list`
-   (lecture seule) sur une vraie machine. Reste ensuite : 083-085 (vision écran,
-   OCR, redaction avant cloud) et le contrôle de volume par application
-   (089, actuellement global uniquement).
+2. **Windows natif (083-096)** : 086-092 et 095/096 confirmés en
+   conditions 100% réelles sur une vraie machine (2026-10-16, voir section dédiée).
+   093 (Privilege Broker) et 094 (Windows Hello) codés/testés mais pas
+   encore déclenchés pour de vrai (vrai prompt UAC / vraie demande
+   biométrique), optionnel. Reste ensuite : 083-085 (vision écran, OCR,
+   redaction avant cloud) et le contrôle de volume par application (089,
+   actuellement global uniquement).
 3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
@@ -321,10 +334,11 @@ demande Windows Hello bloquante), même règle que `send_email`/
   — flat C API bien documentée, pas de COM/WinRT ici contrairement à
   094.
 
-**Reste à confirmer sur une vraie machine** : `desktop state` et `session list`
-(095/096, lecture seule, démontrées automatiquement) — à vérifier
-qu'ils passent à `success=True` sur sa vraie machine. `RunElevated`
-(093) et `RequestSensitiveActionVerification`
+**Confirmé en conditions 100% réelles sur une vraie machine le 2026-10-16** :
+`desktop state` et `session list` (095/096, lecture seule, démontrées
+automatiquement) — `real desktop state: success=True desktop=Default
+secureOrLocked=False`, `real session list: success=True count=2`.
+`RunElevated` (093) et `RequestSensitiveActionVerification`
 (094) ne sont jamais démontrés automatiquement (vrai prompt UAC / vraie
 demande Windows Hello) — à tester manuellement par l'utilisateur s'il le
 souhaite.
@@ -446,14 +460,12 @@ possible ici (hors de portée du bac à sable, voir plus haut).
   `SetMasterVolume`/`SetMasterMute`/`SetPowerProfile` restent non
   démontrés automatiquement (effets de bord réels) ; à tester
   manuellement s'il le souhaite un jour.
-- **Windows natif (093-096)** : codé et testé le 2026-10-16, reste à
-  lancer `dotnet run --project src/Auren.Core` sur sa machine et vérifier
-  dans les logs que `real desktop state` et `real session list` passent
-  à `success=True` (095/096, lecture seule, démontrées automatiquement).
-  `RunElevated` (093, vrai prompt UAC) et
+- **Windows natif (093-096)** : 095/096 confirmés en conditions 100%
+  réelles le 2026-10-16 (`real desktop state`/`real session list`
+  passent à `success=True`). `RunElevated` (093, vrai prompt UAC) et
   `RequestSensitiveActionVerification` (094, vraie demande Windows
   Hello) ne sont pas démontrés automatiquement ; à tester manuellement
-  s'il le souhaite.
+  s'il le souhaite, sinon rien à refaire.
 - **Build sur machine Windows neuve** : si `dotnet build Auren.sln`
   échoue avec `Une stratégie de contrôle d'application a bloqué ce
   fichier`, c'est Smart App Control (sécurité Windows, pas un bug du
