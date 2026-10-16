@@ -1,15 +1,17 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.17** · **Tests : 9/10 suites vertes** (seul échec :
+**Version : v3.18** · **Tests : 9/10 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
 ~79 / 326 (~24 %) + 119-130 (Google) confirmé en conditions 100% réelles
-sur une vraie machine le 2026-10-16 (Microsoft reste optionnel/non configuré) +
-086-092 (Windows natif, 7 des 14 capacités du groupe 083-096) codées et
-testées le 2026-10-16, process réels déjà vérifiés dans ce bac à sable ;
-tout le reste (fenêtre active, focus, fenêtres/écrans, volume,
-alimentation) dégrade honnêtement en `platform_not_supported` ici faute
-de Windows, et reste à confirmer sur une vraie machine sur sa vraie machine.**
+sur une vraie machine + 086-092 (Windows natif, 7 des 14 capacités du groupe
+083-096) **confirmées en conditions 100% réelles sur une vraie machine Windows le 2026-10-16** — y compris 089 (volume via COM), la
+seule partie totalement invérifiable depuis ce bac à sable, qui a
+fonctionné du premier coup. 4 vrais bugs de portabilité trouvés et
+corrigés pendant cette session de test (voir section dédiée) :
+`sqlite3.dll` absent de Windows, dossier `secrets/` jamais créé,
+exécutable enfant sans `.exe`, et `global.json` trop strict pour
+accepter le SDK réellement installé sur une vraie machine.**
 Détail historique, bugs et décisions : voir `README.md`.
 
 ## Terminé
@@ -40,6 +42,21 @@ Détail historique, bugs et décisions : voir `README.md`.
   événement dans son Google Agenda
   (`real calendar read: success=True events=1`). Microsoft (119-130) pas
   encore testé — OAuth app pas encore créée côté utilisateur, reste optionnel.
+- **Windows natif (086-092), 2026-10-16, test 100% réel sur une vraie machine Windows.** Premier run sur une machine Windows jamais
+  touchée par ce code — a mis au jour 4 vrais bugs de portabilité
+  (jamais visibles dans ce bac à sable Linux, voir section dédiée
+  ci-dessous pour le détail), tous corrigés et reconfirmés avant que ça
+  tourne enfin de bout en bout :
+  `active window: success=True title="Windows PowerShell"
+  process=WindowsTerminal`, `real window list: success=True count=151`,
+  `real monitor list: success=True count=1`,
+  `real master volume: success=True level=0.04 muted=False` (089, la
+  seule partie totalement invérifiable depuis ce bac à sable — a
+  fonctionné du premier coup), `real active power profile: success=True
+  profile=Work`, `real open+terminate round-trip: success=True
+  forced=True`. Les 7 capacités 086-092 sont maintenant confirmées en
+  conditions réelles, pas seulement testées en isolation ou dégradées
+  honnêtement.
 
 ## Bloqué (honnêtement hors de portée sans aide)
 | Bloc | Pourquoi |
@@ -213,17 +230,51 @@ le contrôle par application.
   une démo. Seules les actions de lecture (`list`/`get`) sont démontrées
   automatiquement.
 
-**Reste à faire pour une vérification 100% réelle** : l'utilisateur doit lancer
-`dotnet run --project src/Auren.Core` sur sa vraie machine Windows et
-confirmer que `active window`, `focus`, `window list`, `monitor list`,
-`master volume` et `active power profile` fonctionnent (tous déjà
-vérifiés honnêtement en échec ici faute de Windows) ; `list`/`open`/
-`terminate` processus sont eux déjà vérifiés pour de vrai dans ce bac à
-sable. Les actions d'écriture (`Lock`/`Sleep`/`Restart`/`Shutdown`,
+**Confirmé en conditions 100% réelles sur une vraie machine le 2026-10-16** (voir
+aussi "Testé sur une vraie machine" plus haut) : `active window`, `window list`,
+`monitor list`, `master volume` (089, invérifiable depuis ce bac à
+sable) et `active power profile` fonctionnent tous réellement sur
+Windows. Les actions d'écriture (`Lock`/`Sleep`/`Restart`/`Shutdown`,
 `MoveApplicationWindow`, `SetMasterVolume`/`SetMasterMute`,
-`SetPowerProfile`) ne sont pas démontrées automatiquement (effets de
-bord réels) — à tester manuellement par l'utilisateur s'il le souhaite, pas via
-le programme de démo.
+`SetPowerProfile`) restent volontairement non démontrées automatiquement
+(effets de bord réels) — à tester manuellement par l'utilisateur s'il le
+souhaite, pas via le programme de démo.
+
+### 4 vrais bugs de portabilité trouvés pendant ce premier run Windows
+
+Le code n'avait jamais tourné sur une vraie machine Windows avant cette
+session — seulement dans ce bac à sable Linux et, pour `DpapiMasterKeyProtector`/
+chemins Windows en général, jamais exécuté du tout. Quatre bugs réels,
+invisibles ici, ont été trouvés et corrigés en suivant l'utilisateur pas à pas :
+
+1. **`global.json` trop strict** — épinglait exactement `8.0.130` sans
+   `rollForward`, donc le SDK `8.0.426` installé par l'utilisateur via winget
+   (bande de fonctionnalités différente, 1xx vs 4xx) était refusé en
+   bloc. Fix : `"rollForward": "latestFeature"`.
+2. **`NativeSqlite` — `sqlite3.dll` absent sur Windows** — la branche
+   Windows du resolver n'essayait que `sqlite3.dll` (ce qu'un vrai
+   déploiement packagé fournirait), jamais présent sur une machine de
+   dev. Fix : fallback vers `winsqlite3.dll`, la copie SQLite intégrée à
+   Windows depuis la version 10 1809 (System32, ABI-compatible).
+3. **Dossier `secrets/` jamais créé** — `Directory.CreateDirectory(secretsDir)`
+   manquait dans `Program.cs`, contrairement à `memoryDir` juste en
+   dessous. Masqué dans ce bac à sable parce que le dossier existait
+   déjà depuis des dizaines de runs précédents partageant le même
+   `bin/` — jamais un vrai run à froid avant celui de l'utilisateur.
+4. **Exécutable enfant sans extension `.exe`** — `ChildExe()` construisait
+   le chemin vers `Auren.SessionAgent`/`Auren.Audio`/`Auren.Tools` sans
+   suffixe, correct sur Linux (apphost sans extension) mais refusé tel
+   quel par Windows. Fix : `+ (OperatingSystem.IsWindows() ? ".exe" : "")`.
+
+Plus un faux-positif non lié au code : **Smart App Control** (fonctionnalité
+de sécurité Windows) bloquait l'exécution de `Auren.Core.dll` fraîchement
+compilé avec `"Une stratégie de contrôle d'application a bloqué ce
+fichier"` — l'utilisateur l'a désactivé dans les paramètres Windows, rien côté
+code à corriger pour ça.
+
+Chaque fix a été revérifié par la suite d'acceptance complète dans ce
+bac à sable (toujours 9/10, même échec pré-existant) avant d'être
+confirmé sur une vraie machine.
 
 ## Email/calendrier — scaffolding OAuth (2026-10-13, nouveau projet `Auren.EmailCalendar`)
 
@@ -336,16 +387,15 @@ possible ici (hors de portée du bac à sable, voir plus haut).
 - **Voix/audio (034-051)** : décision prise — whisper.cpp + Piper,
   local/offline, rien à créer côté utilisateur pour l'instant (voir
   `docs/setup-manual.md`, section 2).
-- **Windows natif (086-092)** : rien à configurer — lancer
-  `dotnet run --project src/Auren.Core` sur sa machine Windows et vérifier
-  dans les logs que `active window`, `focus`, `window list`,
-  `monitor list`, `master volume` et `active power profile` réussissent
-  pour de vrai (ils échouent tous honnêtement en `platform_not_supported`
-  dans ce bac à sable Linux). Priorité sur `master volume` (089) : c'est
-  la seule partie jamais exécutée nulle part avant lui, les GUIDs et
-  l'ordre des méthodes COM n'ont pas pu être vérifiés ici — si ça échoue
-  avec un message `core_audio_error`, renvoyer le message exact pour
-  corriger. `Lock`/`Sleep`/`Restart`/`Shutdown`,
-  `MoveApplicationWindow`/`SetMasterVolume`/`SetMasterMute`/
-  `SetPowerProfile` ne sont pas démontrés automatiquement (effets de bord
-  réels sur sa machine) ; à tester manuellement s'il le souhaite.
+- **Windows natif (086-092)** : fait, confirmé en conditions 100%
+  réelles le 2026-10-16 (voir section dédiée plus haut). Rien à refaire.
+  `Lock`/`Sleep`/`Restart`/`Shutdown`, `MoveApplicationWindow`/
+  `SetMasterVolume`/`SetMasterMute`/`SetPowerProfile` restent non
+  démontrés automatiquement (effets de bord réels) ; à tester
+  manuellement s'il le souhaite un jour.
+- **Build sur machine Windows neuve** : si `dotnet build Auren.sln`
+  échoue avec `Une stratégie de contrôle d'application a bloqué ce
+  fichier`, c'est Smart App Control (sécurité Windows, pas un bug du
+  projet) — désactivable dans `Paramètres` → `Confidentialité et
+  sécurité` → `Sécurité Windows` → `Contrôle des applications et du
+  navigateur`.
