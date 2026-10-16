@@ -144,7 +144,9 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "vault:emailcal/*", ["read", "wr
 // aussi — les actions Low/Medium internes (get_active, focus, list,
 // lock) passent sous ce même grant.
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:window", ["get_active", "open", "focus", "close"], RiskLevel.High, "system:bootstrap");
-policy.GrantPermanent(ProcessRole.SessionAgent, "windows:power", ["lock", "sleep", "restart", "shutdown"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:display", ["list_windows", "list_monitors", "move_window"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:volume", ["get", "set", "mute"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:power", ["lock", "sleep", "restart", "shutdown", "get_profile", "set_profile"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:process", ["list", "terminate"], RiskLevel.High, "system:bootstrap");
 
 // Capability 006/007: local secrets vault, wired in at Core startup. Real
@@ -799,6 +801,33 @@ else
 {
     logger.Warn($"Windows native demo -> could not open demo process '{demoCommand}': {opened.Error}.", windowsCorrelationId);
 }
+
+// Demo: capacités 088/089/090, en lecture seule uniquement — lister des
+// fenêtres/écrans, lire le volume et le profil d'alimentation actuels.
+// Jamais d'appel automatique à MoveApplicationWindow/SetMasterVolume/
+// SetMasterMute/SetPowerProfile ici : déplacer une vraie fenêtre, changer
+// le volume ou le plan d'alimentation réel de l'utilisateur à chaque `dotnet run`
+// serait un effet de bord inacceptable, même règle que
+// send_email/create_event et lock/sleep/restart/shutdown plus haut.
+var windowList = windowsNativeGateway.ListWindows(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real window list: success={windowList.Success} count={windowList.Windows?.Count ?? 0} error={windowList.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
+
+var monitorList = windowsNativeGateway.ListMonitors(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real monitor list: success={monitorList.Success} count={monitorList.Monitors?.Count ?? 0} error={monitorList.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
+
+var masterVolume = windowsNativeGateway.GetMasterVolume(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real master volume: success={masterVolume.Success} level={masterVolume.Level} muted={masterVolume.Muted} error={masterVolume.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
+
+var powerProfile = windowsNativeGateway.GetPowerProfile(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real active power profile: success={powerProfile.Success} profile={powerProfile.Profile} error={powerProfile.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
 
 // Demo: capabilities 097/099/100/101/102, real file operations — not
 // simulated. Write, overwrite (proving backup-before-modify), attempt a

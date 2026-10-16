@@ -5,25 +5,25 @@ using Auren.Contracts;
 namespace Auren.Windows;
 
 /// <summary>
-/// Capacités 086, 087, 091 et 092 du manuel (contrôle natif Windows —
-/// fenêtre active, ouverture/fermeture/focus d'applications, alimentation
-/// système, inspection/arrêt de processus). Point d'entrée unique, même
-/// structure que FileGateway/EmailCalendarGateway : autorisation Policy
-/// Engine par action avant tout appel réel, puis reçu d'audit — jamais
-/// l'inverse.
+/// Capacités 086-092 du manuel (contrôle natif Windows — fenêtre active,
+/// ouverture/fermeture/focus d'applications, gestion fenêtres/multi-écrans,
+/// volume global, profils d'alimentation, alimentation système,
+/// inspection/arrêt de processus). Point d'entrée unique, même structure
+/// que FileGateway/EmailCalendarGateway : autorisation Policy Engine par
+/// action avant tout appel réel, puis reçu d'audit — jamais l'inverse.
 ///
-/// Restent à faire (voir STATUS.md) : 088 (gestion fenêtres/multi-écrans),
-/// 089 (contrôle volume, nécessite l'API Core Audio COM), 090 (profils
-/// d'alimentation Gaming/Work/Idle), 093-096 (Privilege Broker, Windows
-/// Hello, comportement Secure Desktop, multi-session) et 083-085 (vision
-/// écran, OCR, redaction avant cloud).
+/// Restent à faire (voir STATUS.md) : volume par application (089, pas
+/// seulement global), 093-096 (Privilege Broker, Windows Hello,
+/// comportement Secure Desktop, multi-session) et 083-085 (vision écran,
+/// OCR, redaction avant cloud).
 ///
 /// Sur un système non-Windows (ce bac à sable), les méthodes qui dépendent
-/// de Win32 pur (fenêtre active, focus, alimentation) retournent un échec
-/// honnête platform_not_supported plutôt que de planter ou de prétendre
-/// avoir réussi. Lister/fermer/terminer un processus repose sur
-/// System.Diagnostics.Process — réellement cross-platform dans .NET — et
-/// fonctionne donc pour de vrai ici aussi, pas seulement sur Windows.
+/// de Win32/COM pur (fenêtre active, focus, fenêtres/écrans, volume,
+/// alimentation) retournent un échec honnête platform_not_supported
+/// plutôt que de planter ou de prétendre avoir réussi. Lister/fermer/
+/// terminer un processus repose sur System.Diagnostics.Process —
+/// réellement cross-platform dans .NET — et fonctionne donc pour de vrai
+/// ici aussi, pas seulement sur Windows.
 /// </summary>
 public sealed class WindowsNativeGateway
 {
@@ -32,6 +32,8 @@ public sealed class WindowsNativeGateway
     private readonly bool _isWindows;
 
     private const string WindowResource = "windows:window";
+    private const string DisplayResource = "windows:display";
+    private const string VolumeResource = "windows:volume";
     private const string PowerResource = "windows:power";
     private const string ProcessResource = "windows:process";
 
@@ -163,6 +165,197 @@ public sealed class WindowsNativeGateway
         var (success, forced, error) = ProcessControl.TryClose(processId, allowForce, TimeSpan.FromSeconds(3));
         Receipt(caller, WindowResource, "close", success, success ? (forced ? "forced" : "graceful") : error, correlationId);
         return new AppActionResult { Success = success, ProcessId = processId, Error = error };
+    }
+
+    // ---- 088: gestion fenêtres et multi-écrans ----
+
+    public WindowListResult ListWindows(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, DisplayResource, "list_windows", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new WindowListResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, DisplayResource, "list_windows", false, "platform_not_supported", correlationId);
+            return new WindowListResult { Success = false, Error = "platform_not_supported: window enumeration needs Win32 (EnumWindows)" };
+        }
+
+        var items = WindowManagementInterop.ListWindows()
+            .Select(w => new WindowInfo { ProcessId = w.ProcessId, Title = w.Title, IsVisible = w.Visible, Left = w.Left, Top = w.Top, Width = w.Width, Height = w.Height })
+            .ToList();
+
+        Receipt(caller, DisplayResource, "list_windows", true, $"count={items.Count}", correlationId);
+        return new WindowListResult { Success = true, Windows = items };
+    }
+
+    public MonitorListResult ListMonitors(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, DisplayResource, "list_monitors", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new MonitorListResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, DisplayResource, "list_monitors", false, "platform_not_supported", correlationId);
+            return new MonitorListResult { Success = false, Error = "platform_not_supported: monitor enumeration needs Win32 (EnumDisplayMonitors)" };
+        }
+
+        var items = WindowManagementInterop.ListMonitors()
+            .Select((m, i) => new MonitorInfo { Index = i, IsPrimary = m.IsPrimary, Left = m.Left, Top = m.Top, Width = m.Width, Height = m.Height })
+            .ToList();
+
+        Receipt(caller, DisplayResource, "list_monitors", true, $"count={items.Count}", correlationId);
+        return new MonitorListResult { Success = true, Monitors = items };
+    }
+
+    public WindowMoveResult MoveApplicationWindow(ProcessRole caller, int processId, int x, int y, int width, int height, string correlationId)
+    {
+        var decision = Authorize(caller, DisplayResource, "move_window", RiskLevel.Medium, correlationId);
+        if (!decision.Allowed)
+            return new WindowMoveResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, DisplayResource, "move_window", false, "platform_not_supported", correlationId);
+            return new WindowMoveResult { Success = false, Error = "platform_not_supported: moving a window needs Win32 (MoveWindow)" };
+        }
+
+        try
+        {
+            using var proc = Process.GetProcessById(processId);
+            var handle = proc.MainWindowHandle;
+            if (handle == IntPtr.Zero)
+            {
+                Receipt(caller, DisplayResource, "move_window", false, "no_main_window", correlationId);
+                return new WindowMoveResult { Success = false, Error = "no_main_window" };
+            }
+
+            var ok = WindowManagementInterop.MoveAndResize(handle, x, y, width, height);
+            Receipt(caller, DisplayResource, "move_window", ok, ok ? $"x={x} y={y} w={width} h={height}" : "move_window_failed", correlationId);
+            return new WindowMoveResult { Success = ok, Error = ok ? null : "move_window_failed" };
+        }
+        catch (ArgumentException)
+        {
+            Receipt(caller, DisplayResource, "move_window", false, "process_not_found", correlationId);
+            return new WindowMoveResult { Success = false, Error = "process_not_found" };
+        }
+    }
+
+    // ---- 089: volume global ----
+
+    public VolumeResult GetMasterVolume(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, VolumeResource, "get", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new VolumeResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, VolumeResource, "get", false, "platform_not_supported", correlationId);
+            return new VolumeResult { Success = false, Error = "platform_not_supported: volume control needs the Core Audio COM API" };
+        }
+
+        try
+        {
+            var (level, muted) = MasterVolumeInterop.GetMaster();
+            Receipt(caller, VolumeResource, "get", true, $"level={level:F2} muted={muted}", correlationId);
+            return new VolumeResult { Success = true, Level = level, Muted = muted };
+        }
+        catch (Exception ex)
+        {
+            Receipt(caller, VolumeResource, "get", false, ex.Message, correlationId);
+            return new VolumeResult { Success = false, Error = $"core_audio_error: {ex.Message}" };
+        }
+    }
+
+    public VolumeResult SetMasterVolume(ProcessRole caller, float level, string correlationId)
+    {
+        var decision = Authorize(caller, VolumeResource, "set", RiskLevel.Medium, correlationId);
+        if (!decision.Allowed)
+            return new VolumeResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, VolumeResource, "set", false, "platform_not_supported", correlationId);
+            return new VolumeResult { Success = false, Error = "platform_not_supported: volume control needs the Core Audio COM API" };
+        }
+
+        try
+        {
+            var clamped = Math.Clamp(level, 0f, 1f);
+            var ok = MasterVolumeInterop.SetMasterLevel(clamped);
+            Receipt(caller, VolumeResource, "set", ok, ok ? $"level={clamped:F2}" : "set_failed", correlationId);
+            return new VolumeResult { Success = ok, Level = ok ? clamped : null, Error = ok ? null : "set_failed" };
+        }
+        catch (Exception ex)
+        {
+            Receipt(caller, VolumeResource, "set", false, ex.Message, correlationId);
+            return new VolumeResult { Success = false, Error = $"core_audio_error: {ex.Message}" };
+        }
+    }
+
+    public VolumeResult SetMasterMute(ProcessRole caller, bool mute, string correlationId)
+    {
+        var decision = Authorize(caller, VolumeResource, "mute", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new VolumeResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, VolumeResource, "mute", false, "platform_not_supported", correlationId);
+            return new VolumeResult { Success = false, Error = "platform_not_supported: volume control needs the Core Audio COM API" };
+        }
+
+        try
+        {
+            var ok = MasterVolumeInterop.SetMasterMute(mute);
+            Receipt(caller, VolumeResource, "mute", ok, ok ? $"muted={mute}" : "set_failed", correlationId);
+            return new VolumeResult { Success = ok, Muted = ok ? mute : null, Error = ok ? null : "set_failed" };
+        }
+        catch (Exception ex)
+        {
+            Receipt(caller, VolumeResource, "mute", false, ex.Message, correlationId);
+            return new VolumeResult { Success = false, Error = $"core_audio_error: {ex.Message}" };
+        }
+    }
+
+    // ---- 090: profils d'alimentation ----
+
+    public PowerProfileResult SetPowerProfile(ProcessRole caller, PowerProfile profile, string correlationId)
+    {
+        var decision = Authorize(caller, PowerResource, "set_profile", RiskLevel.Medium, correlationId);
+        if (!decision.Allowed)
+            return new PowerProfileResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, PowerResource, "set_profile", false, "platform_not_supported", correlationId);
+            return new PowerProfileResult { Success = false, Error = "platform_not_supported: power profile needs powrprof.dll" };
+        }
+
+        var (ok, win32Error) = PowerProfileInterop.SetProfile(profile);
+        var summary = ok ? $"profile={profile}" : $"win32_call_failed error={win32Error}";
+        Receipt(caller, PowerResource, "set_profile", ok, summary, correlationId);
+        return new PowerProfileResult { Success = ok, Profile = ok ? profile : null, Error = ok ? null : summary };
+    }
+
+    public PowerProfileResult GetPowerProfile(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, PowerResource, "get_profile", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new PowerProfileResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, PowerResource, "get_profile", false, "platform_not_supported", correlationId);
+            return new PowerProfileResult { Success = false, Error = "platform_not_supported: power profile needs powrprof.dll" };
+        }
+
+        var (ok, profile, win32Error) = PowerProfileInterop.GetActiveProfile();
+        var summary = ok ? $"profile={(profile is null ? "custom/unknown" : profile.ToString())}" : $"win32_call_failed error={win32Error}";
+        Receipt(caller, PowerResource, "get_profile", ok, summary, correlationId);
+        return new PowerProfileResult { Success = ok, Profile = profile, Error = ok ? null : summary };
     }
 
     // ---- 091: alimentation système ----
