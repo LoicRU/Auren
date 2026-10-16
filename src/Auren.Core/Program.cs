@@ -152,6 +152,9 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "windows:privilege_broker", ["el
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:hello", ["verify"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:desktop", ["get_state"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:session", ["list"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:screen", ["capture_full", "capture_active_window"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:vision", ["ocr"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:accessibility", ["get_tree"], RiskLevel.High, "system:bootstrap");
 
 // Capability 006/007: local secrets vault, wired in at Core startup. Real
 // provider API keys (LLM cloud, STT/TTS providers, etc.) will live here
@@ -854,6 +857,19 @@ var sessionList = windowsNativeGateway.ListSessions(ProcessRole.SessionAgent, wi
 logger.Info(
     $"Windows native demo -> real session list: success={sessionList.Success} count={sessionList.Sessions?.Count ?? 0} error={sessionList.Error ?? "none"} (expected platform_not_supported outside Windows).",
     windowsCorrelationId);
+
+// Capacités 083/084/085 (capture d'écran contrôlée, OCR, arbre
+// d'accessibilité, redaction des zones privées) sont câblées
+// (grants ci-dessus + WindowsNativeGateway.CaptureFullScreen/
+// CaptureActiveWindow/RecognizeText/GetAccessibilityTree) mais JAMAIS
+// appelées ici automatiquement, contrairement au reste de ce bloc.
+// Une capture d'écran dumperait littéralement tout ce qui est visible
+// sur le bureau réel de l'utilisateur (emails ouverts, messages, etc.) à chaque
+// `dotnet run` — un effet de bord bien plus intrusif que lire une
+// liste de fenêtres ou l'état du bureau interactif, même règle de
+// prudence que RunElevated/RequestSensitiveActionVerification plus
+// haut, mais appliquée ici même à une action "en lecture". À tester
+// manuellement par l'utilisateur s'il le souhaite.
 
 // Demo: capabilities 097/099/100/101/102, real file operations — not
 // simulated. Write, overwrite (proving backup-before-modify), attempt a

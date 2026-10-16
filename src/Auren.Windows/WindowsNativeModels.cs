@@ -138,3 +138,48 @@ public sealed record SessionListResult
     public IReadOnlyList<SessionInfo>? Sessions { get; init; }
     public string? Error { get; init; }
 }
+
+public sealed record ScreenCaptureResult
+{
+    public required bool Success { get; init; }
+    public int? Width { get; init; }
+    public int? Height { get; init; }
+    public byte[]? Bmp { get; init; }
+    public int RedactedRegionCount { get; init; }
+    public string? Error { get; init; }
+}
+
+public sealed record OcrLine
+{
+    public required string Text { get; init; }
+    public required int X { get; init; }
+    public required int Y { get; init; }
+    public required int Width { get; init; }
+    public required int Height { get; init; }
+}
+
+public sealed record OcrTextResult
+{
+    public required bool Success { get; init; }
+    public string? FullText { get; init; }
+    public IReadOnlyList<OcrLine>? Lines { get; init; }
+    public string? Error { get; init; }
+}
+
+public sealed record AccessibilityNode
+{
+    public required string Name { get; init; }
+    public required string ControlType { get; init; }
+    public int X { get; init; }
+    public int Y { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public IReadOnlyList<AccessibilityNode>? Children { get; init; }
+}
+
+public sealed record AccessibilityTreeResult
+{
+    public required bool Success { get; init; }
+    public AccessibilityNode? Root { get; init; }
+    public string? Error { get; init; }
+}

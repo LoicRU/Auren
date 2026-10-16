@@ -5,18 +5,18 @@ using Auren.Contracts;
 namespace Auren.Windows;
 
 /// <summary>
-/// Capacités 086-096 du manuel (contrôle natif Windows — fenêtre active,
-/// ouverture/fermeture/focus d'applications, gestion fenêtres/multi-écrans,
-/// volume global, profils d'alimentation, alimentation système,
-/// inspection/arrêt de processus, Privilege Broker, Windows Hello,
-/// comportement Secure Desktop, multi-session). Point d'entrée unique,
-/// même structure que FileGateway/EmailCalendarGateway : autorisation
-/// Policy Engine par action avant tout appel réel, puis reçu d'audit —
-/// jamais l'inverse.
+/// Capacités 083-096 du manuel (contrôle natif Windows — capture d'écran
+/// contrôlée, OCR, arbre d'accessibilité, redaction des zones privées,
+/// fenêtre active, ouverture/fermeture/focus d'applications, gestion
+/// fenêtres/multi-écrans, volume global, profils d'alimentation,
+/// alimentation système, inspection/arrêt de processus, Privilege Broker,
+/// Windows Hello, comportement Secure Desktop, multi-session). Point
+/// d'entrée unique, même structure que FileGateway/EmailCalendarGateway :
+/// autorisation Policy Engine par action avant tout appel réel, puis reçu
+/// d'audit — jamais l'inverse.
 ///
-/// Restent à faire (voir STATUS.md) : volume par application (089, pas
-/// seulement global) et 083-085 (vision écran, OCR, redaction avant
-/// cloud).
+/// Reste à faire (voir STATUS.md) : volume par application (089, pas
+/// seulement global).
 ///
 /// Sur un système non-Windows (ce bac à sable), les méthodes qui dépendent
 /// de Win32/COM/WinRT pur retournent un échec honnête
@@ -40,6 +40,9 @@ public sealed class WindowsNativeGateway
     private const string HelloResource = "windows:hello";
     private const string DesktopResource = "windows:desktop";
     private const string MultiSessionResource = "windows:session";
+    private const string ScreenResource = "windows:screen";
+    private const string VisionResource = "windows:vision";
+    private const string AccessibilityResource = "windows:accessibility";
 
     /// <param name="isWindowsOverride">
     /// Test-only. Leave null in production — it defaults to the real
@@ -508,6 +511,175 @@ public sealed class WindowsNativeGateway
             return new SessionListResult { Success = false, Error = $"wts_error: {ex.Message}" };
         }
     }
+
+    // ---- 083: capture d'écran contrôlée (085: redaction des zones privées appliquée en même temps) ----
+
+    public ScreenCaptureResult CaptureFullScreen(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, ScreenResource, "capture_full", RiskLevel.High, correlationId);
+        if (!decision.Allowed)
+            return new ScreenCaptureResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, ScreenResource, "capture_full", false, "platform_not_supported", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "platform_not_supported: screen capture needs GDI (BitBlt)" };
+        }
+
+        // Jamais de capture pendant un prompt UAC/écran verrouillé — même
+        // esprit que l'interdiction de simuler des clics sur le Secure
+        // Desktop (095), étendue naturellement à "jamais le regarder non plus".
+        var (desktopOk, _, secureOrLocked, desktopError) = DesktopStateInterop.GetInteractiveDesktopState();
+        if (!desktopOk)
+        {
+            Receipt(caller, ScreenResource, "capture_full", false, desktopError, correlationId);
+            return new ScreenCaptureResult { Success = false, Error = desktopError };
+        }
+        if (secureOrLocked)
+        {
+            Receipt(caller, ScreenResource, "capture_full", false, "secure_desktop_active", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "secure_desktop_active: refusing to capture the lock screen or a UAC prompt" };
+        }
+
+        var (ok, left, top, width, height, pixels, error) = ScreenCaptureInterop.CaptureVirtualScreen();
+        if (!ok || pixels is null)
+        {
+            Receipt(caller, ScreenResource, "capture_full", false, error, correlationId);
+            return new ScreenCaptureResult { Success = false, Error = error };
+        }
+
+        var windows = WindowManagementInterop.ListWindows();
+        var redactedCount = ScreenPrivacyGuard.RedactPrivateWindows(
+            pixels, width, height, left, top,
+            windows.Select(w => (w.Title, w.Left, w.Top, w.Width, w.Height)).ToList());
+
+        var bmp = BmpEncoder.Encode(width, height, pixels);
+        Receipt(caller, ScreenResource, "capture_full", true, $"{width}x{height} redacted={redactedCount}", correlationId);
+        return new ScreenCaptureResult { Success = true, Width = width, Height = height, Bmp = bmp, RedactedRegionCount = redactedCount };
+    }
+
+    public ScreenCaptureResult CaptureActiveWindow(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, ScreenResource, "capture_active_window", RiskLevel.High, correlationId);
+        if (!decision.Allowed)
+            return new ScreenCaptureResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, "platform_not_supported", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "platform_not_supported: screen capture needs GDI (PrintWindow)" };
+        }
+
+        var (desktopOk, _, secureOrLocked, desktopError) = DesktopStateInterop.GetInteractiveDesktopState();
+        if (!desktopOk)
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, desktopError, correlationId);
+            return new ScreenCaptureResult { Success = false, Error = desktopError };
+        }
+        if (secureOrLocked)
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, "secure_desktop_active", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "secure_desktop_active: refusing to capture the lock screen or a UAC prompt" };
+        }
+
+        var (title, processId) = WindowInterop.GetActive();
+        if (processId == 0)
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, "no_foreground_window", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "no_foreground_window" };
+        }
+
+        // Refus total, pas un simple noircissement partiel : la fenêtre
+        // CIBLE elle-même ne doit jamais être capturée si son titre
+        // correspond au motif privé (085).
+        if (ScreenPrivacyGuard.IsPrivate(title))
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, "refused_private_window", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "refused_private_window: the active window's title matches the private denylist" };
+        }
+
+        IntPtr handle;
+        try { handle = Process.GetProcessById(processId).MainWindowHandle; }
+        catch (ArgumentException)
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, "process_not_found", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "process_not_found" };
+        }
+
+        if (handle == IntPtr.Zero)
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, "no_main_window", correlationId);
+            return new ScreenCaptureResult { Success = false, Error = "no_main_window" };
+        }
+
+        var (ok, width, height, pixels, error) = ScreenCaptureInterop.CaptureWindow(handle);
+        if (!ok || pixels is null)
+        {
+            Receipt(caller, ScreenResource, "capture_active_window", false, error, correlationId);
+            return new ScreenCaptureResult { Success = false, Error = error };
+        }
+
+        var bmp = BmpEncoder.Encode(width, height, pixels);
+        Receipt(caller, ScreenResource, "capture_active_window", true, $"{width}x{height}", correlationId);
+        return new ScreenCaptureResult { Success = true, Width = width, Height = height, Bmp = bmp, RedactedRegionCount = 0 };
+    }
+
+    // ---- 084: OCR ----
+
+    public OcrTextResult RecognizeText(ProcessRole caller, string imagePath, string correlationId)
+    {
+        var decision = Authorize(caller, VisionResource, "ocr", RiskLevel.High, correlationId);
+        if (!decision.Allowed)
+            return new OcrTextResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, VisionResource, "ocr", false, "platform_not_supported", correlationId);
+            return new OcrTextResult { Success = false, Error = "platform_not_supported: OCR needs Windows.Media.Ocr" };
+        }
+
+        var (ok, fullText, lines, error) = WindowsOcrInterop.RecognizeText(imagePath, TimeSpan.FromSeconds(30));
+        var summary = ok ? $"lines={lines?.Count ?? 0}" : error;
+        Receipt(caller, VisionResource, "ocr", ok, summary, correlationId);
+        return new OcrTextResult
+        {
+            Success = ok,
+            FullText = fullText,
+            Lines = lines?.Select(l => new OcrLine { Text = l.Text, X = l.X, Y = l.Y, Width = l.Width, Height = l.Height }).ToList(),
+            Error = ok ? null : error,
+        };
+    }
+
+    // ---- 084: arbre d'accessibilité ----
+
+    public AccessibilityTreeResult GetAccessibilityTree(ProcessRole caller, int processId, int maxDepth, string correlationId)
+    {
+        var decision = Authorize(caller, AccessibilityResource, "get_tree", RiskLevel.High, correlationId);
+        if (!decision.Allowed)
+            return new AccessibilityTreeResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, AccessibilityResource, "get_tree", false, "platform_not_supported", correlationId);
+            return new AccessibilityTreeResult { Success = false, Error = "platform_not_supported: the accessibility tree needs UI Automation" };
+        }
+
+        var (ok, dto, error) = WindowsAccessibilityInterop.GetTree(processId, maxDepth, TimeSpan.FromSeconds(30));
+        Receipt(caller, AccessibilityResource, "get_tree", ok, ok ? $"root={dto?.Name}" : error, correlationId);
+        return new AccessibilityTreeResult { Success = ok, Root = ok ? ToAccessibilityNode(dto!) : null, Error = ok ? null : error };
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static AccessibilityNode ToAccessibilityNode(WindowsAccessibilityInterop.AccessibilityNodeDto dto) => new()
+    {
+        Name = dto.Name ?? string.Empty,
+        ControlType = dto.ControlType ?? string.Empty,
+        X = dto.X,
+        Y = dto.Y,
+        Width = dto.Width,
+        Height = dto.Height,
+        Children = dto.Children?.Select(ToAccessibilityNode).ToList(),
+    };
 
     // ---- partagé ----
 
