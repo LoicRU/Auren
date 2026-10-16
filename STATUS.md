@@ -1,12 +1,14 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.22** · **Tests : 9/10 suites vertes** (seul échec :
+**Version : v3.23** · **Tests : 9/10 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
 ~86 / 326 (~26 %) + 119-130 (Google) confirmé en conditions 100% réelles
-sur une vraie machine + 083-096, le groupe Windows natif maintenant complet et
-confirmé en conditions 100% réelles, à l'exception de 093/094 (jamais
-déclenchés automatiquement par design)**.
+sur une vraie machine + 083-096, le groupe Windows natif complet (y compris 089
+volume par application, voir section dédiée) et confirmé en conditions
+100% réelles, à l'exception de 093/094 (jamais déclenchés automatiquement
+par design) et du volume par application (089, codé/testé le
+2026-10-16, pas encore confirmé sur une vraie machine)**.
 086-092, 095/096, et désormais **083-085 (capture d'écran, OCR, arbre
 d'accessibilité)** tous confirmés en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 — capture plein écran
 `1536x960`, capture fenêtre active `1199x616`, OCR réel (`lines=40`),
@@ -102,14 +104,15 @@ comme un fait durable du bac à sable.
 1. **Email/calendrier Google (119-130)** : fait et confirmé en
    conditions 100% réelles sur une vraie machine (2026-10-16). Microsoft reste
    optionnel, pas encore configuré côté utilisateur.
-2. **Windows natif (083-096), groupe maintenant complet et confirmé
-   réel** : 086-092, 095/096, et désormais 083-085 (capture d'écran,
-   OCR, accessibilité) tous confirmés en conditions 100% réelles sur une vraie machine (2026-10-16, voir sections dédiées). 093 (Privilege Broker) et
-   094 (Windows Hello) codés/testés mais jamais déclenchés automatiquement
-   par design (vrai prompt UAC / vraie demande biométrique), optionnel —
-   à tester manuellement si l'utilisateur le souhaite un jour. Reste seulement le
-   contrôle de volume par application (089, actuellement global
-   uniquement).
+2. **Windows natif (083-096), groupe fonctionnellement complet** :
+   086-092, 095/096, et 083-085 (capture d'écran, OCR, accessibilité)
+   tous confirmés en conditions 100% réelles sur une vraie machine (2026-10-16, voir
+   sections dédiées). 089 (volume par application) codé/testé le même
+   jour, reste à confirmer sur une vraie machine (voir section dédiée). 093
+   (Privilege Broker) et 094 (Windows Hello) codés/testés mais jamais
+   déclenchés automatiquement par design (vrai prompt UAC / vraie
+   demande biométrique), optionnel — à tester manuellement si l'utilisateur le
+   souhaite un jour.
 3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
@@ -433,6 +436,41 @@ le tampon). Corrigé en démarrant `ReadToEndAsync()` sur stdout/stderr
 avant `WaitForExit`, sur les trois classes par cohérence (pas seulement
 celle qui avait mordu). 38/38 tests toujours verts après coup.
 
+### 089 — volume par application (2026-10-16)
+
+Complète 089 (le volume global, voir plus haut, étant confirmé réel sur une vraie machine le même jour). Trois interfaces COM de plus que le volume global —
+`IAudioSessionManager2`/`IAudioSessionEnumerator`/
+`IAudioSessionControl2`/`ISimpleAudioVolume` (nouveau fichier
+`PerAppVolumeInterop.cs`) — mêmes GUIDs et techniques d'activation que
+`MasterVolumeInterop` pour le device, mais le passage d'une session à
+`IAudioSessionControl2`/`ISimpleAudioVolume` se fait par simple cast C#
+(.NET déclenche un vrai QueryInterface COM dès que les deux interfaces
+[ComImport] annoncent le bon IID sur le même objet).
+
+- `ListAudioSessions` (lecture, action `list_sessions`) : énumère les
+  sessions audio réelles (une par application qui joue/a joué du son),
+  avec PID, volume et mute actuels ; filtre la session système (pid=0,
+  sons globaux Windows) qui n'est pas une vraie application.
+- `SetSessionVolume`/`SetSessionMute` (actions `set_session`/
+  `mute_session`) : trouve la session par PID, retourne proprement
+  `session_not_found` si aucune session active ne correspond (une
+  application sans son actif/récent n'a simplement pas de session,
+  pas une erreur).
+- `ListAudioSessions` démontrée automatiquement dans `Program.cs`
+  (lecture seule, comme `list_windows`/volume global) ;
+  `SetSessionVolume`/`SetSessionMute` jamais appelés automatiquement,
+  même règle que `SetMasterVolume`/`SetMasterMute`.
+- 40/40 tests `Auren.Windows.Tests` (2 nouveaux : dégradation honnête +
+  refus de policy, même limite que le volume global — rien ici n'est
+  vérifiable dans ce bac à sable Linux, vtables/GUIDs viennent de
+  mémoire des en-têtes Windows).
+
+**Reste à confirmer sur une vraie machine** : contrairement au volume global et à
+083-085, pas encore testé en conditions réelles. À vérifier au prochain
+`dotnet run --project src/Auren.Core` : chercher `real per-app audio
+sessions` dans les logs, devrait passer à `success=True` avec un
+`count` reflétant les applications qui jouent du son sur sa machine.
+
 ## Email/calendrier — scaffolding OAuth (2026-10-13, nouveau projet `Auren.EmailCalendar`)
 
 Capacités 119-130, **OAuth + lecture/écriture, code complet**. Nouveau
@@ -563,6 +601,14 @@ possible ici (hors de portée du bac à sable, voir plus haut).
   Rien à refaire. Toujours jamais démontré par défaut (sans la variable
   d'environnement) pour éviter de dumper le bureau réel de l'utilisateur à
   chaque run.
+- **Windows natif (089, volume par application)** : codé et testé le
+  2026-10-16 (voir section dédiée plus haut), pas encore confirmé en
+  conditions réelles. Reste à lancer `dotnet run --project src/Auren.Core`
+  et chercher `real per-app audio sessions` dans les logs — devrait
+  passer à `success=True` avec un `count` reflétant les applications qui
+  jouent du son sur sa machine (lecture seule, démontrée automatiquement ;
+  régler le volume/mute d'une application précise n'est pas démontré
+  automatiquement, à tester manuellement s'il le souhaite).
 - **Build sur machine Windows neuve** : si `dotnet build Auren.sln`
   échoue avec `Une stratégie de contrôle d'application a bloqué ce
   fichier`, c'est Smart App Control (sécurité Windows, pas un bug du
