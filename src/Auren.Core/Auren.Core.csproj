@@ -7,6 +7,7 @@
     <ProjectReference Include="..\Auren.Files\Auren.Files.csproj" />
     <ProjectReference Include="..\Auren.DevTools\Auren.DevTools.csproj" />
     <ProjectReference Include="..\Auren.EmailCalendar\Auren.EmailCalendar.csproj" />
+    <ProjectReference Include="..\Auren.Windows\Auren.Windows.csproj" />
   </ItemGroup>
 
   <PropertyGroup>

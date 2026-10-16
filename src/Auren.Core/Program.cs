@@ -10,6 +10,7 @@ using Auren.EmailCalendar;
 using Auren.Files;
 using Auren.Memory;
 using Auren.Secrets;
+using Auren.Windows;
 
 var logger = new StructuredLogger(ProcessRole.Core);
 var baseDir = AppContext.BaseDirectory;
@@ -137,6 +138,15 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "emailcal:Microsoft:*", ["connec
 // Core's existing vault:llm/* grant.
 policy.GrantPermanent(ProcessRole.SessionAgent, "vault:emailcal/*", ["read", "write", "delete", "undo"], RiskLevel.High, "system:bootstrap");
 
+// Capacités 086/087/091/092: contrôle natif Windows (fenêtre active,
+// ouverture/fermeture/focus d'application, alimentation système,
+// inspection/arrêt de processus). RiskLevel.High est un plafond ici
+// aussi — les actions Low/Medium internes (get_active, focus, list,
+// lock) passent sous ce même grant.
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:window", ["get_active", "open", "focus", "close"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:power", ["lock", "sleep", "restart", "shutdown"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:process", ["list", "terminate"], RiskLevel.High, "system:bootstrap");
+
 // Capability 006/007: local secrets vault, wired in at Core startup. Real
 // provider API keys (LLM cloud, STT/TTS providers, etc.) will live here
 // instead of config files, once those integrations exist.
@@ -248,6 +258,16 @@ var emailCalendarGateway = new EmailCalendarGateway(
     emailCalendarConnections,
     [new GoogleEmailCalendarOperations(sharedHttpClient), new MicrosoftEmailCalendarOperations(sharedHttpClient)],
     policy, auditLog);
+
+// Capacités 086/087/091/092: contrôle natif Windows. Pas de "guide me"
+// par variable d'environnement ici — rien à configurer, juste détecte le
+// système d'exploitation réel au démarrage. Sur ce bac à sable Linux,
+// les actions purement Win32 (fenêtre active, focus, lock/sleep/restart/
+// shutdown) échouent honnêtement en platform_not_supported ; la gestion
+// de processus (list/open/close/terminate) repose sur
+// System.Diagnostics.Process, réellement cross-platform, et fonctionne
+// donc pour de vrai ici aussi.
+var windowsNativeGateway = new WindowsNativeGateway(policy, auditLog);
 
 // Capabilities 097/099/100/101/102: file operations. The AUREN workspace
 // is the only allowed root; a "secrets" subdirectory inside it is a
@@ -742,6 +762,42 @@ else
     logger.Info(
         $"Email/calendar demo -> real calendar read: success={eventsResult.Success} events={eventsResult.Events?.Count ?? 0} error={eventsResult.Error ?? "none"}.",
         emailCalendarCorrelationId);
+}
+
+// Demo: capacités 086/087/091/092, contrôle natif Windows. Sur Windows
+// réel (sur une vraie machine), active window et le round-trip open+terminate
+// fonctionnent pour de vrai ; sur ce bac à sable Linux, active window
+// échoue honnêtement en platform_not_supported mais list/open/terminate
+// marchent quand même pour de vrai (System.Diagnostics.Process est
+// cross-platform). Lock/Sleep/Restart/Shutdown ne sont JAMAIS appelés
+// automatiquement ici — même règle que send_email/create_event plus
+// haut : un redémarrage ou une mise en veille réelle à chaque `dotnet
+// run` serait un effet de bord inacceptable, pas une démo.
+var windowsCorrelationId = Guid.NewGuid().ToString("N");
+
+var activeWindow = windowsNativeGateway.GetActiveWindow(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> active window: success={activeWindow.Success} title=\"{activeWindow.Title}\" process={activeWindow.ProcessName} error={activeWindow.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
+
+var processList = windowsNativeGateway.ListProcesses(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real process list: success={processList.Success} count={processList.Processes?.Count ?? 0} (expected a real, non-zero count on any OS).",
+    windowsCorrelationId);
+
+var demoCommand = OperatingSystem.IsWindows() ? "timeout" : "/bin/sleep";
+var demoArgs = OperatingSystem.IsWindows() ? "/t 5" : "5";
+var opened = windowsNativeGateway.OpenApplication(ProcessRole.SessionAgent, demoCommand, demoArgs, windowsCorrelationId);
+if (opened.Success && opened.ProcessId is not null)
+{
+    var terminated = windowsNativeGateway.TerminateProcess(ProcessRole.SessionAgent, opened.ProcessId.Value, allowForce: true, windowsCorrelationId);
+    logger.Info(
+        $"Windows native demo -> real open+terminate round-trip: opened pid={opened.ProcessId}, terminate success={terminated.Success} forced={terminated.Forced} (expected true/true).",
+        windowsCorrelationId);
+}
+else
+{
+    logger.Warn($"Windows native demo -> could not open demo process '{demoCommand}': {opened.Error}.", windowsCorrelationId);
 }
 
 // Demo: capabilities 097/099/100/101/102, real file operations — not
