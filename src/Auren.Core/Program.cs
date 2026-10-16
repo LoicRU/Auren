@@ -866,12 +866,30 @@ logger.Info(
 // d'écran dumperait littéralement tout ce qui est visible sur le bureau
 // réel de l'utilisateur (emails ouverts, messages, etc.) à chaque `dotnet run` —
 // un effet de bord bien plus intrusif que lire une liste de fenêtres ou
-// l'état du bureau interactif. Même consentement explicite que le code
-// OAuth Google plus haut (Console.ReadLine, saute si vide) plutôt qu'un
-// déclenchement silencieux.
-Console.Write("Tester capture d'ecran + OCR + arbre d'accessibilite reels (083-085) ? Tape 'oui' puis Entree, ou Entree seule pour sauter : ");
-var visionConsent = Console.ReadLine();
-if (!string.IsNullOrWhiteSpace(visionConsent) && visionConsent.Trim().Equals("oui", StringComparison.OrdinalIgnoreCase))
+// l'état du bureau interactif. Consentement explicite requis, deux
+// façons équivalentes : taper 'oui' au prompt interactif (même pattern
+// que le code OAuth Google plus haut), ou poser la variable
+// d'environnement AUREN_VISION_DEMO=1 avant de lancer — plus fiable que
+// le prompt quand la console a déjà des caractères en attente dans son
+// tampon d'entrée (observé sur une vraie machine : Console.ReadLine() revenait vide
+// en moins d'une milliseconde, bien avant qu'une vraie frappe clavier
+// n'ait pu arriver).
+var visionConsentFromEnv = Environment.GetEnvironmentVariable("AUREN_VISION_DEMO");
+var visionConsented = string.Equals(visionConsentFromEnv, "1", StringComparison.Ordinal)
+    || string.Equals(visionConsentFromEnv, "true", StringComparison.OrdinalIgnoreCase)
+    || string.Equals(visionConsentFromEnv, "oui", StringComparison.OrdinalIgnoreCase);
+if (visionConsented)
+{
+    logger.Info("Vision demo (083-085) -> consentement reçu via AUREN_VISION_DEMO (pas de prompt interactif).", windowsCorrelationId);
+}
+else
+{
+    Console.Write("Tester capture d'ecran + OCR + arbre d'accessibilite reels (083-085) ? Tape 'oui' puis Entree, ou Entree seule pour sauter : ");
+    var visionConsent = Console.ReadLine();
+    visionConsented = !string.IsNullOrWhiteSpace(visionConsent) && visionConsent.Trim().Equals("oui", StringComparison.OrdinalIgnoreCase);
+}
+
+if (visionConsented)
 {
     var fullScreenCapture = windowsNativeGateway.CaptureFullScreen(ProcessRole.SessionAgent, windowsCorrelationId);
     logger.Info(

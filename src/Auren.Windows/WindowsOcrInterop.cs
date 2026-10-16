@@ -109,13 +109,22 @@ internal static class WindowsOcrInterop
             if (process is null)
                 return (false, null, null, "powershell_did_not_start");
 
+            // Lecture asynchrone démarrée avant WaitForExit, pas après — sinon
+            // un payload JSON assez gros (arbre d'accessibilité ou texte OCR
+            // d'une capture plein écran) remplit le tampon du pipe stdout ;
+            // PowerShell bloque alors en écrivant, ne sort jamais, et
+            // WaitForExit attend la totalité du timeout pour rien (bug réel
+            // observé sur une vraie machine avec l'OCR d'une capture plein écran).
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+
             if (!process.WaitForExit((int)timeout.TotalMilliseconds))
             {
                 try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
                 return (false, null, null, "timed_out");
             }
 
-            var output = process.StandardOutput.ReadToEnd().Trim();
+            var output = stdoutTask.GetAwaiter().GetResult().Trim();
             return ParseOutput(output);
         }
         catch (Exception ex)

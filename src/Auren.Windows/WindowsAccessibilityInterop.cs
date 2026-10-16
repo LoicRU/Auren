@@ -103,13 +103,20 @@ internal static class WindowsAccessibilityInterop
             if (process is null)
                 return (false, null, "powershell_did_not_start");
 
+            // Lecture asynchrone démarrée avant WaitForExit, pas après —
+            // sinon un arbre assez grand remplit le tampon du pipe stdout,
+            // PowerShell bloque en écrivant et ne sort jamais (même bug
+            // réel que l'OCR, voir WindowsOcrInterop).
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+
             if (!process.WaitForExit((int)timeout.TotalMilliseconds))
             {
                 try { process.Kill(entireProcessTree: true); } catch { /* already gone */ }
                 return (false, null, "timed_out");
             }
 
-            var output = process.StandardOutput.ReadToEnd().Trim();
+            var output = stdoutTask.GetAwaiter().GetResult().Trim();
             return ParseOutput(output);
         }
         catch (Exception ex)
