@@ -148,6 +148,10 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "windows:display", ["list_window
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:volume", ["get", "set", "mute"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:power", ["lock", "sleep", "restart", "shutdown", "get_profile", "set_profile"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:process", ["list", "terminate"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:privilege_broker", ["elevate"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:hello", ["verify"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:desktop", ["get_state"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "windows:session", ["list"], RiskLevel.High, "system:bootstrap");
 
 // Capability 006/007: local secrets vault, wired in at Core startup. Real
 // provider API keys (LLM cloud, STT/TTS providers, etc.) will live here
@@ -833,6 +837,22 @@ logger.Info(
 var powerProfile = windowsNativeGateway.GetPowerProfile(ProcessRole.SessionAgent, windowsCorrelationId);
 logger.Info(
     $"Windows native demo -> real active power profile: success={powerProfile.Success} profile={powerProfile.Profile} error={powerProfile.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
+
+// Demo: capacités 095/096, en lecture seule uniquement. Jamais d'appel
+// automatique à RunElevated (093, déclenche un vrai prompt UAC) ni
+// RequestSensitiveActionVerification (094, déclenche une vraie demande
+// Windows Hello et bloque en attendant une empreinte/visage/code réels)
+// — même règle que partout ailleurs dans ce bloc de démo : un effet de
+// bord interactif réel à chaque `dotnet run` serait inacceptable.
+var desktopState = windowsNativeGateway.GetDesktopState(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real desktop state: success={desktopState.Success} desktop={desktopState.DesktopName} secureOrLocked={desktopState.IsSecureOrLocked} error={desktopState.Error ?? "none"} (expected platform_not_supported outside Windows).",
+    windowsCorrelationId);
+
+var sessionList = windowsNativeGateway.ListSessions(ProcessRole.SessionAgent, windowsCorrelationId);
+logger.Info(
+    $"Windows native demo -> real session list: success={sessionList.Success} count={sessionList.Sessions?.Count ?? 0} error={sessionList.Error ?? "none"} (expected platform_not_supported outside Windows).",
     windowsCorrelationId);
 
 // Demo: capabilities 097/099/100/101/102, real file operations — not

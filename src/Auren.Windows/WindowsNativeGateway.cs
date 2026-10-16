@@ -5,25 +5,25 @@ using Auren.Contracts;
 namespace Auren.Windows;
 
 /// <summary>
-/// Capacités 086-092 du manuel (contrôle natif Windows — fenêtre active,
+/// Capacités 086-096 du manuel (contrôle natif Windows — fenêtre active,
 /// ouverture/fermeture/focus d'applications, gestion fenêtres/multi-écrans,
 /// volume global, profils d'alimentation, alimentation système,
-/// inspection/arrêt de processus). Point d'entrée unique, même structure
-/// que FileGateway/EmailCalendarGateway : autorisation Policy Engine par
-/// action avant tout appel réel, puis reçu d'audit — jamais l'inverse.
+/// inspection/arrêt de processus, Privilege Broker, Windows Hello,
+/// comportement Secure Desktop, multi-session). Point d'entrée unique,
+/// même structure que FileGateway/EmailCalendarGateway : autorisation
+/// Policy Engine par action avant tout appel réel, puis reçu d'audit —
+/// jamais l'inverse.
 ///
 /// Restent à faire (voir STATUS.md) : volume par application (089, pas
-/// seulement global), 093-096 (Privilege Broker, Windows Hello,
-/// comportement Secure Desktop, multi-session) et 083-085 (vision écran,
-/// OCR, redaction avant cloud).
+/// seulement global) et 083-085 (vision écran, OCR, redaction avant
+/// cloud).
 ///
 /// Sur un système non-Windows (ce bac à sable), les méthodes qui dépendent
-/// de Win32/COM pur (fenêtre active, focus, fenêtres/écrans, volume,
-/// alimentation) retournent un échec honnête platform_not_supported
-/// plutôt que de planter ou de prétendre avoir réussi. Lister/fermer/
-/// terminer un processus repose sur System.Diagnostics.Process —
-/// réellement cross-platform dans .NET — et fonctionne donc pour de vrai
-/// ici aussi, pas seulement sur Windows.
+/// de Win32/COM/WinRT pur retournent un échec honnête
+/// platform_not_supported plutôt que de planter ou de prétendre avoir
+/// réussi. Lister/fermer/terminer un processus repose sur
+/// System.Diagnostics.Process — réellement cross-platform dans .NET — et
+/// fonctionne donc pour de vrai ici aussi, pas seulement sur Windows.
 /// </summary>
 public sealed class WindowsNativeGateway
 {
@@ -36,6 +36,10 @@ public sealed class WindowsNativeGateway
     private const string VolumeResource = "windows:volume";
     private const string PowerResource = "windows:power";
     private const string ProcessResource = "windows:process";
+    private const string PrivilegeBrokerResource = "windows:privilege_broker";
+    private const string HelloResource = "windows:hello";
+    private const string DesktopResource = "windows:desktop";
+    private const string MultiSessionResource = "windows:session";
 
     /// <param name="isWindowsOverride">
     /// Test-only. Leave null in production — it defaults to the real
@@ -416,6 +420,93 @@ public sealed class WindowsNativeGateway
         var (success, forced, error) = ProcessControl.TryClose(processId, allowForce, TimeSpan.FromSeconds(3));
         Receipt(caller, ProcessResource, "terminate", success, success ? (forced ? "forced" : "graceful") : error, correlationId);
         return new ProcessActionResult { Success = success, Forced = forced, Error = error };
+    }
+
+    // ---- 093: Privilege Broker ----
+
+    public PrivilegeActionResult RunElevated(ProcessRole caller, string executablePath, string arguments, string correlationId)
+    {
+        var decision = Authorize(caller, PrivilegeBrokerResource, "elevate", RiskLevel.High, correlationId);
+        if (!decision.Allowed)
+            return new PrivilegeActionResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, PrivilegeBrokerResource, "elevate", false, "platform_not_supported", correlationId);
+            return new PrivilegeActionResult { Success = false, Error = "platform_not_supported: elevation needs the Windows UAC broker" };
+        }
+
+        var (ok, exitCode, error) = PrivilegeBrokerInterop.RunElevated(executablePath, arguments, TimeSpan.FromSeconds(120));
+        Receipt(caller, PrivilegeBrokerResource, "elevate", ok, ok ? $"exitCode={exitCode}" : error, correlationId);
+        return new PrivilegeActionResult { Success = ok, ExitCode = exitCode, Error = error };
+    }
+
+    // ---- 094: Windows Hello ----
+
+    public WindowsHelloResultInfo RequestSensitiveActionVerification(ProcessRole caller, string message, string correlationId)
+    {
+        var decision = Authorize(caller, HelloResource, "verify", RiskLevel.High, correlationId);
+        if (!decision.Allowed)
+            return new WindowsHelloResultInfo { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, HelloResource, "verify", false, "platform_not_supported", correlationId);
+            return new WindowsHelloResultInfo { Success = false, Error = "platform_not_supported: Windows Hello needs Windows.Security.Credentials.UI" };
+        }
+
+        var (ok, result, error) = WindowsHelloInterop.RequestVerification(message, TimeSpan.FromSeconds(60));
+        Receipt(caller, HelloResource, "verify", ok, ok ? $"result={result}" : error, correlationId);
+        return new WindowsHelloResultInfo { Success = ok, Result = result, Error = error };
+    }
+
+    // ---- 095: état du bureau interactif (Secure Desktop / écran verrouillé) ----
+
+    public DesktopStateResult GetDesktopState(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, DesktopResource, "get_state", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new DesktopStateResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, DesktopResource, "get_state", false, "platform_not_supported", correlationId);
+            return new DesktopStateResult { Success = false, Error = "platform_not_supported: desktop state needs Win32 (OpenInputDesktop)" };
+        }
+
+        var (ok, name, secure, error) = DesktopStateInterop.GetInteractiveDesktopState();
+        Receipt(caller, DesktopResource, "get_state", ok, ok ? $"desktop={name ?? "(secure)"} secureOrLocked={secure}" : error, correlationId);
+        return new DesktopStateResult { Success = ok, DesktopName = name, IsSecureOrLocked = ok ? secure : null, Error = error };
+    }
+
+    // ---- 096: multi-session Windows ----
+
+    public SessionListResult ListSessions(ProcessRole caller, string correlationId)
+    {
+        var decision = Authorize(caller, MultiSessionResource, "list", RiskLevel.Low, correlationId);
+        if (!decision.Allowed)
+            return new SessionListResult { Success = false, Error = $"policy_denied: {decision.Reason}" };
+
+        if (!IsWindowsPlatform)
+        {
+            Receipt(caller, MultiSessionResource, "list", false, "platform_not_supported", correlationId);
+            return new SessionListResult { Success = false, Error = "platform_not_supported: session enumeration needs the Terminal Services API" };
+        }
+
+        try
+        {
+            var items = MultiSessionInterop.ListSessions()
+                .Select(s => new SessionInfo { SessionId = s.SessionId, StationName = s.StationName, State = s.State, UserName = s.UserName })
+                .ToList();
+
+            Receipt(caller, MultiSessionResource, "list", true, $"count={items.Count}", correlationId);
+            return new SessionListResult { Success = true, Sessions = items };
+        }
+        catch (Exception ex)
+        {
+            Receipt(caller, MultiSessionResource, "list", false, ex.Message, correlationId);
+            return new SessionListResult { Success = false, Error = $"wts_error: {ex.Message}" };
+        }
     }
 
     // ---- partagé ----

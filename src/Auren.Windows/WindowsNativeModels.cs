@@ -99,3 +99,42 @@ public sealed record PowerProfileResult
     public PowerProfile? Profile { get; init; }
     public string? Error { get; init; }
 }
+
+public sealed record PrivilegeActionResult
+{
+    public required bool Success { get; init; }
+    public int? ExitCode { get; init; }
+    public string? Error { get; init; }
+}
+
+public enum WindowsHelloResult { Verified, DeviceNotPresent, NotConfiguredForUser, DisabledByPolicy, DeviceBusy, RetriesExhausted, Canceled }
+
+public sealed record WindowsHelloResultInfo
+{
+    public required bool Success { get; init; }
+    public WindowsHelloResult? Result { get; init; }
+    public string? Error { get; init; }
+}
+
+public sealed record DesktopStateResult
+{
+    public required bool Success { get; init; }
+    public string? DesktopName { get; init; }
+    public bool? IsSecureOrLocked { get; init; }
+    public string? Error { get; init; }
+}
+
+public sealed record SessionInfo
+{
+    public required int SessionId { get; init; }
+    public required string StationName { get; init; }
+    public required string State { get; init; }
+    public string? UserName { get; init; }
+}
+
+public sealed record SessionListResult
+{
+    public required bool Success { get; init; }
+    public IReadOnlyList<SessionInfo>? Sessions { get; init; }
+    public string? Error { get; init; }
+}
