@@ -118,6 +118,26 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("scoped kill switch (301/302) backward compatibility: a PolicyEngine built the old way (no ScopedKillSwitch given) behaves exactly as before", passed, detail));
 }
 {
+    var (passed, detail) = TestPluginRegistryNominalRegisterListEnableDisable();
+    results.Add(("plugin registry (227) nominal: register/list/enable/disable all reflect real persisted state", passed, detail));
+}
+{
+    var (passed, detail) = TestPluginRegistryGatesInvocationViaPolicyEngine();
+    results.Add(("plugin registry (227) enforcement: an unregistered or disabled plugin is denied by PolicyEngine itself, a grant alone is never enough", passed, detail));
+}
+{
+    var (passed, detail) = TestPluginRegistryUnregisterAndPermissionRefusal();
+    results.Add(("plugin registry (227) refusal: unregister is idempotent, and a caller without a grant on plugin_registry is denied with zero external effect", passed, detail));
+}
+{
+    var (passed, detail) = TestPluginRegistryPersistsAcrossRestart();
+    results.Add(("plugin registry (227) crash + recovery: a registered plugin survives a full restart, loaded fresh from disk", passed, detail));
+}
+{
+    var (passed, detail) = TestPluginRegistryDoesNotChangeBehaviorWhenNeverAttached();
+    results.Add(("plugin registry (227) backward compatibility: a PolicyEngine that never gets a registry attached behaves exactly as before", passed, detail));
+}
+{
     var (passed, detail) = TestDeviceRevokedMidSessionDeniesOldCommands();
     results.Add(("freeze cas limite: revoking a device mid-session denies its subsequent commands immediately", passed, detail));
 }
@@ -1271,6 +1291,128 @@ static (SqliteDatabase Db, PolicyEngine Policy, ScopedKillSwitch ScopedKillSwitc
     return (ok, ok ? "" : $"decision.Allowed={decision.Allowed} decision.Reason={decision.Reason}");
 }
 
+// ---- PluginRegistry tests (capability 227) ----
+
+static (SqliteDatabase Db, PolicyEngine Policy, PluginRegistry Registry, string Path) NewPolicyWithPluginRegistry(StructuredLogger? logger = null)
+{
+    var path = NewStorePath();
+    var log = logger ?? new StructuredLogger(ProcessRole.Core);
+    var db = new SqliteDatabase(path);
+    CoreMigrations.ApplyAll(db, log);
+    var policy = new PolicyEngine(db, log, new KillSwitch(db, log), new EmergencyFreeze(db, log));
+    var auditLog = new AuditLog(NewAuditPath(), log);
+    var registry = new PluginRegistry(db, policy, auditLog, log);
+    policy.AttachPluginRegistry(registry);
+    return (db, policy, registry, path);
+}
+
+(bool, string) TestPluginRegistryNominalRegisterListEnableDisable()
+{
+    var (_, policy, registry, _) = NewPolicyWithPluginRegistry();
+    policy.GrantPermanent(ProcessRole.Core, "plugin_registry", ["register", "list", "enable", "disable"], RiskLevel.Medium, "test");
+
+    var registered = registry.Register(ProcessRole.Core, new PluginDescriptor { PluginId = "weather-widget", Name = "Weather Widget", Version = "1.0.0" }, "c1");
+    var listedAfterRegister = registry.ListAll(ProcessRole.Core, "c1");
+
+    var disabled = registry.SetEnabled(ProcessRole.Core, "weather-widget", enabled: false, "c1");
+    var listedAfterDisable = registry.ListAll(ProcessRole.Core, "c1");
+
+    var ok = registered
+        && listedAfterRegister is [{ Enabled: true }] && listedAfterRegister[0].Descriptor.Name == "Weather Widget"
+        && disabled
+        && listedAfterDisable is [{ Enabled: false }];
+
+    return (ok, ok ? "" :
+        $"registered={registered} listedAfterRegister.Count={listedAfterRegister?.Count} disabled={disabled} listedAfterDisable.Count={listedAfterDisable?.Count}");
+}
+
+(bool, string) TestPluginRegistryGatesInvocationViaPolicyEngine()
+{
+    var (_, policy, registry, _) = NewPolicyWithPluginRegistry();
+    policy.GrantPermanent(ProcessRole.Core, "plugin_registry", ["register", "enable", "disable"], RiskLevel.Medium, "test");
+    policy.GrantPermanent(ProcessRole.SessionAgent, "plugin:weather-widget", ["invoke"], RiskLevel.Medium, "test");
+
+    // Never registered at all: a grant on the resource is NOT enough —
+    // the plugin itself must exist and be enabled.
+    var neverRegistered = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:weather-widget", Action = "invoke", Risk = RiskLevel.Medium });
+
+    registry.Register(ProcessRole.Core, new PluginDescriptor { PluginId = "weather-widget", Name = "Weather Widget", Version = "1.0.0" }, "c1");
+    var afterRegister = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:weather-widget", Action = "invoke", Risk = RiskLevel.Medium });
+
+    registry.SetEnabled(ProcessRole.Core, "weather-widget", enabled: false, "c1");
+    var afterDisable = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:weather-widget", Action = "invoke", Risk = RiskLevel.Medium });
+
+    var ok = !neverRegistered.Allowed && neverRegistered.Reason == "plugin_not_registered_or_disabled"
+        && afterRegister.Allowed
+        && !afterDisable.Allowed && afterDisable.Reason == "plugin_not_registered_or_disabled";
+
+    return (ok, ok ? "" :
+        $"neverRegistered.Allowed={neverRegistered.Allowed} reason={neverRegistered.Reason} afterRegister.Allowed={afterRegister.Allowed} " +
+        $"afterDisable.Allowed={afterDisable.Allowed} reason={afterDisable.Reason}");
+}
+
+(bool, string) TestPluginRegistryUnregisterAndPermissionRefusal()
+{
+    var (_, policy, registry, _) = NewPolicyWithPluginRegistry();
+    policy.GrantPermanent(ProcessRole.Core, "plugin_registry", ["register", "unregister"], RiskLevel.Medium, "test");
+
+    registry.Register(ProcessRole.Core, new PluginDescriptor { PluginId = "temp-plugin", Name = "Temp", Version = "0.1" }, "c1");
+    var unregistered = registry.Unregister(ProcessRole.Core, "temp-plugin", "c1");
+    var unregisteringAgain = registry.Unregister(ProcessRole.Core, "temp-plugin", "c1");
+
+    // Tools has no grant on "plugin_registry" at all — every management
+    // action must be refused with zero external effect, not throw.
+    var deniedRegister = registry.Register(ProcessRole.Tools, new PluginDescriptor { PluginId = "intruder", Name = "Intruder", Version = "1.0" }, "c2");
+    var deniedList = registry.ListAll(ProcessRole.Tools, "c2");
+
+    var ok = unregistered && !unregisteringAgain // second unregister: nothing left to remove
+        && !deniedRegister && deniedList is null
+        && !registry.IsRegisteredAndEnabled("intruder");
+
+    return (ok, ok ? "" :
+        $"unregistered={unregistered} unregisteringAgain={unregisteringAgain} deniedRegister={deniedRegister} deniedList={(deniedList is null ? "null" : "present")}");
+}
+
+(bool, string) TestPluginRegistryPersistsAcrossRestart()
+{
+    var path = NewStorePath();
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var db = new SqliteDatabase(path);
+    CoreMigrations.ApplyAll(db, logger);
+    var killSwitch = new KillSwitch(db, logger);
+    var freeze = new EmergencyFreeze(db, logger);
+    var policy = new PolicyEngine(db, logger, killSwitch, freeze);
+    var auditLog = new AuditLog(NewAuditPath(), logger);
+    var registry = new PluginRegistry(db, policy, auditLog, logger);
+    policy.AttachPluginRegistry(registry);
+    policy.GrantPermanent(ProcessRole.Core, "plugin_registry", ["register"], RiskLevel.Medium, "test");
+
+    registry.Register(ProcessRole.Core, new PluginDescriptor { PluginId = "persisted-plugin", Name = "Persisted", Version = "2.0" }, "c1");
+
+    // "Restart": a brand-new PluginRegistry instance loaded from the same database file.
+    var db2 = new SqliteDatabase(path);
+    var registry2 = new PluginRegistry(db2, policy, auditLog, logger);
+
+    var ok = registry2.IsRegisteredAndEnabled("persisted-plugin");
+    return (ok, ok ? "" : $"IsRegisteredAndEnabled={registry2.IsRegisteredAndEnabled("persisted-plugin")}");
+}
+
+(bool, string) TestPluginRegistryDoesNotChangeBehaviorWhenNeverAttached()
+{
+    // The whole point of AttachPluginRegistry being optional/post-hoc: a
+    // PolicyEngine that never gets one attached must keep granting
+    // "plugin:*" resources exactly as before this capability existed —
+    // nothing here should ever deny a request as a side effect of merely
+    // existing in the same assembly.
+    var (_, policy, _, _) = NewPolicyWithKillSwitch();
+    policy.GrantPermanent(ProcessRole.SessionAgent, "plugin:anything-at-all", ["invoke"], RiskLevel.Medium, "test");
+
+    var decision = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:anything-at-all", Action = "invoke", Risk = RiskLevel.Medium });
+
+    var ok = decision.Allowed;
+    return (ok, ok ? "" : $"decision.Allowed={decision.Allowed} decision.Reason={decision.Reason}");
+}
+
 // ---- Migration rollback tests (capability 017) ----
 
 (bool, string) TestMigrationRollbackNominal()
@@ -2117,7 +2259,7 @@ static (SqliteDatabase Db, PolicyEngine Policy, KillSwitch KillSwitch, Emergency
         && !bundle.EmergencyFreezes.Single(f => f.Category == FreezeCategory.Remote).Frozen
         && bundle.AuditIntegrity.Intact
         && bundle.DatabaseIntegrity.Ok
-        && bundle.DatabaseSchemaVersion == 4; // grants + kill_switch + emergency_freeze + scoped_kill_switch migrations
+        && bundle.DatabaseSchemaVersion == 5; // grants + kill_switch + emergency_freeze + scoped_kill_switch + plugin_registry migrations
 
     return (ok, ok ? "" :
         $"Policy={bundle.Policy} KillSwitch.Engaged={bundle.KillSwitch.Engaged} freezeCount={bundle.EmergencyFreezes.Count} " +
