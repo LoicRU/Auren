@@ -1466,3 +1466,54 @@ Continuer la liste triée des capacités 140-326 : 248 (config versioning),
 171/172 (Storage Map + doublons), 178 (Personal CRM), 185-188 (stats/
 dashboards), dans cet ordre de proximité avec l'existant (voir
 `STATUS.md`).
+
+## Mise à jour : 248 (config versioning)
+
+**Portée déduite du seul libellé** : `manuel_140-326/` n'est pas dans ce
+dépôt (voir `STATUS.md`), donc pas de texte exact à suivre ici — "config
+versioning" a été compris comme "une valeur de configuration a une
+valeur courante, un historique complet, et peut être restaurée à une
+version antérieure sur demande explicite", par analogie directe avec ce
+que 070 (mémoire épisodique) et 072 (préférences utilisateur) résolvent
+déjà pour un besoin très proche.
+
+```
+src/Auren.Memory/ConfigVersionStore.cs   la classe elle-même
+```
+
+**Aucune nouvelle table, aucun nouveau chiffrement.** Exactement le choix
+déjà fait pour `UserPreferenceStore` (072) : `ConfigVersionStore` est une
+fine couche au-dessus d'`EpisodicMemoryStore`, scope `config:{key}`.
+`EpisodicMemoryStore.Correct` tient déjà "nouvelle version, jamais
+d'écrasement en place" — c'est tout le contenu de "versioning" ici.
+
+**Ce que 248 ajoute vraiment par rapport à 072** : `RollbackTo(caller,
+configKey, versionMemoryId, correlationId)` — restaurer une version
+antérieure comme valeur courante. Volontairement implémenté comme *une
+version de plus* plutôt qu'une résurrection en place : la version vers
+laquelle on revient garde son propre identifiant intact dans la chaîne,
+et le rollback lui-même devient visible dans l'historique au même titre
+que n'importe quel autre changement — jamais de réécriture silencieuse.
+`RollbackTo` refuse explicitement (`version_not_found`) un
+`versionMemoryId` qui n'appartient pas à l'historique de la clé demandée,
+plutôt que d'appliquer par erreur le contenu d'une mémoire sans rapport.
+
+Confiance fixée à `1.0` (contrairement aux préférences, qui peuvent être
+inférées) : une config est, par construction, toujours posée par un
+acteur explicite — humain ou appelant autorisé — jamais devinée.
+
+**Vérifié par exécution réelle dans ce bac à sable** : 4 nouveaux tests
+dans `Auren.Memory.Tests` (31/31, était 27/27) — nominal (set deux fois,
+historique à 2 entrées), rollback (restaure la V1 comme courante, 3
+versions dans l'historique dont la V1 originale intacte), refus d'un
+`versionMemoryId` appartenant à une autre clé, et refus de permission
+PolicyEngine standard. Câblé dans `Auren.Core/Program.cs` (grant
+`memory:config:demo.retry_policy`) avec un bloc de démo qui pose une
+valeur, la change, puis revient en arrière — log confirmé en exécutant
+réellement `dotnet run --project src/Auren.Core` :
+`rolled back (True) to '3 attempts, 1s backoff'` (la valeur d'origine),
+`full history has 3 version(s)`. `Auren.AcceptanceRunner` toujours 9/10
+(même échec pré-existant `Auren.Contracts.Tests`).
+
+### Prochaine étape logique
+171/172 (Storage Map + doublons).
