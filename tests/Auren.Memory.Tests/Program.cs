@@ -248,13 +248,19 @@ static (ShortTermMemoryStore Store, EpisodicMemoryStore Episodic, SqliteDatabase
 {
     var sink = new StringWriter();
     var logger = new StructuredLogger(ProcessRole.Core, sink);
-    var (store, _, _, _, dir) = NewStore(
+    var (store, _, db, _, dir) = NewStore(
         [(ProcessRole.Tools, "memory:secret-session", ["write", "read"], RiskLevel.High)], logger);
 
     const string canary = "wiretap-canary-super-secret-98765";
     var correlationId = Guid.NewGuid().ToString("N");
     var writeResult = store.Write(ProcessRole.Tools, "secret-session", canary, "test", 0.8, MemorySensitivity.High, correlationId);
     store.Query(ProcessRole.Tools, new MemoryQuery { Scope = "secret-session" }, correlationId);
+
+    // Close the connection before reading the raw file: on Windows, SQLite's
+    // own file lock on memory.db conflicts with a second, independent handle
+    // opened by File.ReadAllText (Linux's advisory locking lets both coexist,
+    // which is why this never surfaced in the sandbox).
+    db.Dispose();
 
     var rawMemoryDbBytes = File.ReadAllText(Path.Combine(dir, "memory.db"));
     var rawKeyringBytes = File.ReadAllText(Path.Combine(dir, "memory-keyring.json"));
