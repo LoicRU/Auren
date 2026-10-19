@@ -60,6 +60,22 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("preferences observability: explicit vs inferred preferences carry distinct, correct confidence levels", passed, detail));
 }
 {
+    var (passed, detail) = TestConfigVersionNominalSetAndHistory();
+    results.Add(("config versioning (248) nominal: setting a config key twice returns only the latest value, but keeps full history", passed, detail));
+}
+{
+    var (passed, detail) = TestConfigVersionRollback();
+    results.Add(("config versioning (248) rollback: restoring an older version becomes the new current value, and the rollback itself is one more version, not a rewrite", passed, detail));
+}
+{
+    var (passed, detail) = TestConfigVersionRollbackRefusesUnknownVersion();
+    results.Add(("config versioning (248) refusal: rolling back to a memory id from a different key's history is refused, current value untouched", passed, detail));
+}
+{
+    var (passed, detail) = TestConfigVersionPermissionRefusal();
+    results.Add(("config versioning (248) permission: unauthorized role's set/get are denied with zero external effect", passed, detail));
+}
+{
     var (passed, detail) = TestEntityNominalRecordQueryAndRelationships();
     results.Add(("entities nominal: typed entities are queryable by type, and relationships resolve correctly", passed, detail));
 }
@@ -508,6 +524,92 @@ static (ShortTermMemoryStore Store, EpisodicMemoryStore Episodic, SqliteDatabase
 
     return (ok, ok ? "" :
         $"explicitConfidence={explicitConfidence} inferredConfidence={inferredConfidence} explicitProvenance={explicitProvenance} inferredProvenance={inferredProvenance}");
+}
+
+// ---- ConfigVersionStore tests (capability 248) ----
+
+(bool, string) TestConfigVersionNominalSetAndHistory()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:config:app.theme", ["write", "read"], RiskLevel.Medium)]);
+    var config = new ConfigVersionStore(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    var firstSet = config.Set(ProcessRole.Tools, "app.theme", "light", correlationId);
+    var afterFirst = config.GetCurrent(ProcessRole.Tools, "app.theme", correlationId);
+
+    var secondSet = config.Set(ProcessRole.Tools, "app.theme", "dark", correlationId);
+    var afterSecond = config.GetCurrent(ProcessRole.Tools, "app.theme", correlationId);
+
+    var history = config.GetHistory(ProcessRole.Tools, "app.theme", correlationId);
+
+    var ok = firstSet.Success && afterFirst == "light"
+        && secondSet.Success && afterSecond == "dark"
+        && history.Count == 2 && history[0].Content == "light" && history[1].Content == "dark";
+
+    return (ok, ok ? "" :
+        $"firstSet={firstSet.Success} afterFirst={afterFirst} secondSet={secondSet.Success} afterSecond={afterSecond} historyCount={history.Count}");
+}
+
+(bool, string) TestConfigVersionRollback()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:config:app.timeout", ["write", "read"], RiskLevel.Medium)]);
+    var config = new ConfigVersionStore(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    config.Set(ProcessRole.Tools, "app.timeout", "30s", correlationId);
+    var v1Id = config.GetHistory(ProcessRole.Tools, "app.timeout", correlationId).Single().MemoryId;
+    config.Set(ProcessRole.Tools, "app.timeout", "60s", correlationId);
+
+    var rollback = config.RollbackTo(ProcessRole.Tools, "app.timeout", v1Id, correlationId);
+    var afterRollback = config.GetCurrent(ProcessRole.Tools, "app.timeout", correlationId);
+    var history = config.GetHistory(ProcessRole.Tools, "app.timeout", correlationId);
+
+    // The rollback adds a third version rather than resurrecting/rewriting
+    // the first — v1's original row is still there, untouched, as its own
+    // link in the chain.
+    var ok = rollback.Success && afterRollback == "30s"
+        && history.Count == 3 && history[0].Content == "30s" && history[1].Content == "60s" && history[2].Content == "30s"
+        && history[0].MemoryId == v1Id;
+
+    return (ok, ok ? "" :
+        $"rollback={rollback.Success} afterRollback={afterRollback} historyCount={history.Count} contents=[{string.Join(",", history.Select(h => h.Content))}]");
+}
+
+(bool, string) TestConfigVersionRollbackRefusesUnknownVersion()
+{
+    var (_, episodic, _, _, _) = NewStore(
+    [
+        (ProcessRole.Tools, "memory:config:key.a", ["write", "read"], RiskLevel.Medium),
+        (ProcessRole.Tools, "memory:config:key.b", ["write", "read"], RiskLevel.Medium)
+    ]);
+    var config = new ConfigVersionStore(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    config.Set(ProcessRole.Tools, "key.a", "a-value", correlationId);
+    var foreignMemoryId = config.GetHistory(ProcessRole.Tools, "key.a", correlationId).Single().MemoryId;
+
+    config.Set(ProcessRole.Tools, "key.b", "b-value", correlationId);
+    var rollback = config.RollbackTo(ProcessRole.Tools, "key.b", foreignMemoryId, correlationId);
+    var afterRollback = config.GetCurrent(ProcessRole.Tools, "key.b", correlationId);
+
+    var ok = !rollback.Success && rollback.Error == "version_not_found" && afterRollback == "b-value";
+    return (ok, ok ? "" : $"rollback.Success={rollback.Success} rollback.Error={rollback.Error} afterRollback={afterRollback}");
+}
+
+(bool, string) TestConfigVersionPermissionRefusal()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:config:allowed.key", ["write", "read"], RiskLevel.Medium)]);
+    var config = new ConfigVersionStore(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    var deniedSet = config.Set(ProcessRole.Tools, "forbidden.key", "value", correlationId);
+    var deniedGet = config.GetCurrent(ProcessRole.Tools, "forbidden.key", correlationId);
+
+    var allowedSet = config.Set(ProcessRole.Tools, "allowed.key", "value", correlationId);
+    var allowedGet = config.GetCurrent(ProcessRole.Tools, "allowed.key", correlationId);
+
+    var ok = !deniedSet.Success && deniedGet is null && allowedSet.Success && allowedGet == "value";
+    return (ok, ok ? "" : $"deniedSet={deniedSet.Success} deniedGet={deniedGet} allowedSet={allowedSet.Success} allowedGet={allowedGet}");
 }
 
 // ---- StructuredEntityStore tests (capability 073) ----
