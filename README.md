@@ -1564,3 +1564,44 @@ pré-existant `Auren.Contracts.Tests`).
 
 ### Prochaine étape logique
 178 (Personal CRM).
+
+## Mise à jour : 178 (Personal CRM)
+
+**Portée déduite du seul libellé** (même réserve que 248/171-172
+ci-dessus) : la question qu'un CRM personnel sert réellement à répondre
+— "qui n'ai-je pas recontacté depuis trop longtemps" — a été prise comme
+le cœur de la capacité, plutôt qu'un simple carnet d'adresses statique.
+
+```
+src/Auren.Memory/PersonalCrmStore.cs   la classe elle-même
+```
+
+**Aucun nouveau type d'entité** : `EntityType.Person` existait déjà dans
+`StructuredEntityStore` (073) depuis le début, simplement jamais exposé
+par une API dédiée aux contacts. `PersonalCrmStore` est une fine couche
+par-dessus : `AddContact` enregistre un `Person`, `LogInteraction` met à
+jour un attribut `last_contact_utc` via `CorrectEntity` — donc hérite
+gratuitement de la même chaîne de correction que le reste (rien n'est
+jamais perdu : qui a été recontacté, quand, avec quelle note, reste dans
+l'historique de l'entité).
+
+**Ce que 178 ajoute vraiment** : `GetContactsDueForFollowUp` — les
+contacts jamais recontactés ou dont le dernier contact dépasse un seuil
+donné. C'est la seule requête qui transforme "un carnet d'adresses" en
+"un CRM" : savoir à qui écrire.
+
+**Vérifié par exécution réelle dans ce bac à sable** : 3 nouveaux tests
+dans `Auren.Memory.Tests` (31/31 -> **34/34**) — ajout + log
+d'interaction (confirme que les autres attributs du contact survivent
+intacts), requête de relance (contact jamais contacté et contact ancien
+tous les deux remontés, contact récent exclu), refus propre d'un id de
+contact inconnu. Câblé dans `Auren.Core/Program.cs` (grant
+`memory:entities:demo-crm`, workspace séparé du `demo-project` existant)
+avec un bloc de démo vérifié par exécution réelle :
+`contact '...' added with last contact never`, puis après l'interaction,
+`due-for-follow-up (30-day threshold) finds 0 contact(s)` (vient d'être
+contacté, pas en retard). `Auren.AcceptanceRunner` toujours 9/10 (même
+échec pré-existant `Auren.Contracts.Tests`).
+
+### Prochaine étape logique
+185-188 (stats/dashboards).
