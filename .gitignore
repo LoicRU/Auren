@@ -3,3 +3,8 @@ obj/
 *.tmp
 auren-core-state.json
 .env
+
+# Capacités 034-051 (voix/audio) : binaires whisper.cpp/Piper compilés/
+# téléchargés localement + modèles — gros, spécifiques à l'OS, jamais
+# committés (même principe que bin/obj). Voir docs/setup-manual.md.
+vendor/
