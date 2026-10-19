@@ -1762,3 +1762,59 @@ toujours 9/10 (même échec pré-existant `Auren.Contracts.Tests`).
 
 ### Prochaine étape logique
 227 (plugin registry local).
+
+## Mise à jour : 227 (plugin registry local)
+
+**Portée déduite du seul libellé** (même réserve que toutes les
+capacités précédentes de cette plage) : un registre, pas un chargeur —
+ce dépôt n'a pas (et cette capacité n'ajoute pas) de mécanisme de
+chargement dynamique d'assemblies, ce serait une capacité bien plus
+large et distincte. Ce que 227 ajoute concrètement : savoir quels
+plugins existent, sous quel nom/version, et s'ils sont actuellement
+activés — la source de vérité locale qu'un futur invocateur de plugin
+consulterait avant d'agir.
+
+```
+src/Auren.Contracts/PluginRegistry.cs   PluginDescriptor/RegisteredPlugin, la classe elle-même
+```
+
+**Le vrai point d'application n'est pas laissé à la discrétion de chaque
+appelant** : un plugin jamais enregistré ou explicitement désactivé ne
+peut **jamais** être invoqué, vérifié directement dans
+`PolicyEngine.Evaluate` pour toute ressource `plugin:{id}` — un grant
+PolicyEngine classique sur cette ressource n'est volontairement pas
+suffisant à lui seul, démontré explicitement par un test
+(`TestPluginRegistryGatesInvocationViaPolicyEngine`). Distinct de 301/302
+(`ScopedKillSwitch`) par intention : "enabled=false" ici est un état
+déclaratif/administratif persistant, pas une coupure d'urgence
+temporaire — les deux mécanismes composent sans se marcher dessus.
+
+**Dépendance circulaire évitée par rattachement après construction** :
+`PluginRegistry` a besoin d'un `PolicyEngine` pour gater ses propres
+actions de gestion (register/unregister/enable/disable/list sous la
+ressource `plugin_registry`), donc `PolicyEngine` ne peut pas le prendre
+en paramètre de constructeur sans que les deux classes se construisent
+l'une l'autre. Résolu comme pour `KillSwitch.Engaged`/`Resumed` déjà dans
+ce projet : une méthode `AttachPluginRegistry` appelée après coup,
+optionnelle, sans effet tant qu'elle n'est jamais appelée — vérifié par
+un test dédié (`TestPluginRegistryDoesNotChangeBehaviorWhenNeverAttached`).
+
+**Vérifié par exécution réelle dans ce bac à sable** : 5 nouveaux tests
+dans `Auren.Contracts.Tests` (vérifiés 120/120 verts en isolant
+temporairement le test Ollama pré-existant, restauré à l'identique
+après) : nominal (register/list/enable/disable), application réelle via
+PolicyEngine (jamais invocable sans enregistrement, même avec un grant),
+refus de permission + idempotence d'unregister, persistance après
+redémarrage, non-régression si jamais rattaché. `DatabaseSchemaVersion`
+du diagnostic bundle mis à jour de 4 à 5 (nouvelle migration
+`plugin_registry` dans `CoreMigrations.All` — conséquence réelle). Câblé
+dans `Auren.Core/Program.cs` avec un bloc de démo vérifié par exécution
+réelle : invoquer le plugin avant enregistrement est refusé malgré un
+grant déjà posé (`allowed=False`), autorisé après `Register`
+(`allowed=True`), re-refusé après `SetEnabled(false)`
+(`reason=plugin_not_registered_or_disabled`). `Auren.AcceptanceRunner`
+toujours 9/10 (même échec pré-existant `Auren.Contracts.Tests`).
+
+Dernière capacité de la liste proposée le 2026-10-16/19 (248, 171/172,
+178, 185-188, 301/302, 165, 227) — toutes livrées et vérifiées dans ce
+bac à sable. Prochaine liste à établir.
