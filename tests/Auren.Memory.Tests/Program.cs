@@ -92,6 +92,18 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("entities crash + recovery: a workspace's entities and relationships survive a full restart", passed, detail));
 }
 {
+    var (passed, detail) = TestPersonalCrmNominalAddAndLogInteraction();
+    results.Add(("personal CRM (178) nominal: adding a contact and logging an interaction updates last-contact without losing other attributes", passed, detail));
+}
+{
+    var (passed, detail) = TestPersonalCrmFollowUpQuery();
+    results.Add(("personal CRM (178) follow-up: contacts never contacted, or stale past the threshold, are surfaced; a recently-contacted one isn't", passed, detail));
+}
+{
+    var (passed, detail) = TestPersonalCrmLogInteractionRefusesUnknownContact();
+    results.Add(("personal CRM (178) refusal: logging an interaction against an unknown contact id is refused, zero external effect", passed, detail));
+}
+{
     var (passed, detail) = TestLifecycleConfirmSetsTimestamp();
     results.Add(("lifecycle confirm: confirming a memory sets its last-confirmed timestamp, without changing content or creating a version", passed, detail));
 }
@@ -725,6 +737,72 @@ static (ShortTermMemoryStore Store, EpisodicMemoryStore Episodic, SqliteDatabase
 
     var ok = objective.Success && afterRestart.Count == 1 && afterRestart[0].Record.Name == "Ship v1";
     return (ok, ok ? "" : $"objective.Success={objective.Success} afterRestart.Count={afterRestart.Count}");
+}
+
+// ---- PersonalCrmStore tests (capability 178) ----
+
+(bool, string) TestPersonalCrmNominalAddAndLogInteraction()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:entities:crm-workspace", ["write", "read"], RiskLevel.Medium)]);
+    var entities = new StructuredEntityStore(episodic);
+    var crm = new PersonalCrmStore(entities);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    var added = crm.AddContact(ProcessRole.Tools, "crm-workspace", "Alex Dupont",
+        new Dictionary<string, string> { ["company"] = "Acme", ["role"] = "CTO" }, "user:explicit", correlationId);
+
+    var beforeInteraction = crm.ListContacts(ProcessRole.Tools, "crm-workspace", correlationId).Single();
+
+    var occurredUtc = DateTimeOffset.UtcNow;
+    var logged = crm.LogInteraction(ProcessRole.Tools, "crm-workspace", added.MemoryId!, "Coffee chat about the Q3 roadmap", occurredUtc, "user:explicit", correlationId);
+    var afterInteraction = crm.ListContacts(ProcessRole.Tools, "crm-workspace", correlationId).Single();
+
+    var ok = added.Success && beforeInteraction.LastContactUtc is null
+        && logged.Success && afterInteraction.LastContactUtc == occurredUtc
+        // the interaction must update last-contact WITHOUT losing the contact's other attributes
+        && afterInteraction.Attributes["company"] == "Acme" && afterInteraction.Attributes["role"] == "CTO"
+        && afterInteraction.Name == "Alex Dupont";
+
+    return (ok, ok ? "" :
+        $"added.Success={added.Success} beforeInteraction.LastContactUtc={beforeInteraction.LastContactUtc} logged.Success={logged.Success} " +
+        $"afterInteraction.LastContactUtc={afterInteraction.LastContactUtc} company={afterInteraction.Attributes.GetValueOrDefault("company")}");
+}
+
+(bool, string) TestPersonalCrmFollowUpQuery()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:entities:followup-workspace", ["write", "read"], RiskLevel.Medium)]);
+    var entities = new StructuredEntityStore(episodic);
+    var crm = new PersonalCrmStore(entities);
+    var correlationId = Guid.NewGuid().ToString("N");
+    var now = DateTimeOffset.UtcNow;
+
+    var neverContacted = crm.AddContact(ProcessRole.Tools, "followup-workspace", "Never Contacted", new Dictionary<string, string>(), "test", correlationId);
+    var longAgo = crm.AddContact(ProcessRole.Tools, "followup-workspace", "Contacted Long Ago", new Dictionary<string, string>(), "test", correlationId);
+    crm.LogInteraction(ProcessRole.Tools, "followup-workspace", longAgo.MemoryId!, "old call", now - TimeSpan.FromDays(90), "test", correlationId);
+    var recent = crm.AddContact(ProcessRole.Tools, "followup-workspace", "Contacted Recently", new Dictionary<string, string>(), "test", correlationId);
+    crm.LogInteraction(ProcessRole.Tools, "followup-workspace", recent.MemoryId!, "just talked", now - TimeSpan.FromDays(1), "test", correlationId);
+
+    var dueForFollowUp = crm.GetContactsDueForFollowUp(ProcessRole.Tools, "followup-workspace", TimeSpan.FromDays(30), now, correlationId);
+    var dueNames = dueForFollowUp.Select(c => c.Name).ToHashSet();
+
+    var ok = dueForFollowUp.Count == 2 && dueNames.Contains("Never Contacted") && dueNames.Contains("Contacted Long Ago")
+        && !dueNames.Contains("Contacted Recently");
+
+    return (ok, ok ? "" : $"dueForFollowUp.Count={dueForFollowUp.Count} names=[{string.Join(",", dueNames)}]");
+}
+
+(bool, string) TestPersonalCrmLogInteractionRefusesUnknownContact()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:entities:unknown-contact-workspace", ["write", "read"], RiskLevel.Medium)]);
+    var entities = new StructuredEntityStore(episodic);
+    var crm = new PersonalCrmStore(entities);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    var result = crm.LogInteraction(ProcessRole.Tools, "unknown-contact-workspace", "not-a-real-id", "note", DateTimeOffset.UtcNow, "test", correlationId);
+    var contacts = crm.ListContacts(ProcessRole.Tools, "unknown-contact-workspace", correlationId);
+
+    var ok = !result.Success && result.Error == "contact_not_found" && contacts.Count == 0;
+    return (ok, ok ? "" : $"result.Success={result.Success} result.Error={result.Error} contacts.Count={contacts.Count}");
 }
 
 // ---- MemoryLifecycle tests (capabilities 074 confirmation gap + 076 pin/quarantine) ----
