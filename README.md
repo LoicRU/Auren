@@ -1517,3 +1517,50 @@ réellement `dotnet run --project src/Auren.Core` :
 
 ### Prochaine étape logique
 171/172 (Storage Map + doublons).
+
+## Mise à jour : 171/172 (Storage Map + doublons)
+
+**Portée déduite du seul libellé** (même réserve que 248 ci-dessus) :
+"Storage Map" compris comme une vue agrégée de l'usage disque d'un
+dossier scopé (répartition par sous-dossier et par extension),
+"doublons" comme la détection de fichiers au contenu strictement
+identique — pas juste un nom ou une taille qui se ressemblent.
+
+```
+src/Auren.Files/StorageMapModels.cs   StorageMapQuery/Report, FolderUsage, ExtensionUsage, DuplicateGroup
+src/Auren.Files/StorageMapService.cs  la classe elle-même
+```
+
+**Même infrastructure que `FileSearchService` (098), réutilisée telle
+quelle** : scope policy, grant PolicyEngine (`file:*` existant, action
+`map` ajoutée), audit log — un seul parcours de l'arbre, re-vérifié
+fichier par fichier contre le scope (même garde anti-symlink), juste
+agrégé différemment plutôt qu'un second mécanisme de scan parallèle.
+
+**La détection de doublons évite de hasher chaque fichier** : deux
+fichiers de tailles différentes ne peuvent jamais partager le même
+contenu, donc seuls les fichiers qui partagent déjà une taille avec au
+moins un autre fichier sont effectivement hashés (SHA-256) — sur un
+arbre réel où la plupart des tailles sont uniques, ça évite l'immense
+majorité des lectures de fichier. Vérifié explicitement par un test que
+deux fichiers de même taille mais de contenu différent ne sont jamais
+groupés à tort (`TestStorageMapDetectsDuplicatesByContentNotSize`) — le
+risque concret d'une détection par taille seule, pas une préoccupation
+théorique. Limite honnête : un fichier individuel au-delà de 200 Mo
+n'est pas hashé (configurable), plutôt qu'un scan silencieux d'un fichier
+énorme.
+
+**Vérifié par exécution réelle dans ce bac à sable** : 3 nouveaux tests
+dans `Auren.Files.Tests` (19/19 -> **22/22**) — répartition dossier/
+extension correcte sur de vrais fichiers, non-faux-positif des doublons
+par taille, refus hors-scope/sans-grant (retourne `null`, jamais
+d'exception). Câblé dans `Auren.Core/Program.cs` (action `map` ajoutée
+au grant `file:*` existant de `SessionAgent`, pas un nouveau grant) avec
+un bloc de démo qui crée une copie exacte d'un fichier déjà présent — log
+confirmé en exécutant réellement `dotnet run --project src/Auren.Core` :
+`5 file(s) totaling 473 byte(s) ... 1 duplicate group(s) found ...
+30 wasted byte(s)`. `Auren.AcceptanceRunner` toujours 9/10 (même échec
+pré-existant `Auren.Contracts.Tests`).
+
+### Prochaine étape logique
+178 (Personal CRM).
