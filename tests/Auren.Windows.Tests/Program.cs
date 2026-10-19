@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Auren.Contracts;
+using Auren.Contracts.Platform;
 using Auren.Contracts.Sqlite;
 using Auren.Windows;
 
@@ -173,6 +174,22 @@ var results = new List<(string Name, bool Passed, string Detail)>();
 {
     var (passed, detail) = TestBmpEncodeRoundTripsHeaderFields();
     results.Add(("BMP encoder: header fields match width/height/pixel data length", passed, detail));
+}
+{
+    var (passed, detail) = TestPlatformSupportMatrixCoversAll14Capabilities();
+    results.Add(("platform support matrix (325/322): registry covers all 14 capability numbers 83-96", passed, detail));
+}
+{
+    var (passed, detail) = TestPlatformSupportMatrixIsDeterministic();
+    results.Add(("platform support matrix: same OS override twice -> identical entries (reproducible, versioned)", passed, detail));
+}
+{
+    var (passed, detail) = TestPlatformSupportMatrixOnWindowsAllSupported();
+    results.Add(("platform support matrix: isWindowsOverride=true -> every entry reports Supported", passed, detail));
+}
+{
+    var (passed, detail) = TestPlatformSupportMatrixOnNonWindowsMatchesGatewayBehavior();
+    results.Add(("platform support matrix: isWindowsOverride=false -> matches WindowsNativeGateway's actual platform_not_supported split", passed, detail));
 }
 
 Console.WriteLine();
@@ -675,4 +692,65 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
         && tail.SequenceEqual(pixels);
 
     return (ok, ok ? "" : $"magicOk={magicOk} fileSize={fileSize}/{bmp.Length} offset={pixelDataOffset} w={headerWidth} h={headerHeight} bits={bitCount} tailMatches={tail.SequenceEqual(pixels)}");
+}
+
+(bool, string) TestPlatformSupportMatrixCoversAll14Capabilities()
+{
+    var report = PlatformSupportMatrixBuilder.Build(isWindowsOverride: true);
+    var distinctNumbers = report.Entries.Select(e => e.CapabilityNumber).Distinct().OrderBy(n => n).ToArray();
+    var expected = Enumerable.Range(83, 14).ToArray(); // 83..96 inclusive
+
+    var ok = distinctNumbers.SequenceEqual(expected) && report.SchemaVersion == PlatformSupportMatrixReport.CurrentSchemaVersion;
+    return (ok, ok ? "" : $"numbers=[{string.Join(",", distinctNumbers)}] schemaVersion={report.SchemaVersion}");
+}
+
+(bool, string) TestPlatformSupportMatrixIsDeterministic()
+{
+    var first = PlatformSupportMatrixBuilder.Build(isWindowsOverride: false);
+    var second = PlatformSupportMatrixBuilder.Build(isWindowsOverride: false);
+
+    // Record equality on PlatformSupportMatrixReport would compare the
+    // IReadOnlyList<T> by reference, not structurally, so each entry is
+    // compared field by field instead — same as ContextBudgetBuilder's
+    // own reproducibility test elsewhere in this repo.
+    var ok = first.Entries.Count == second.Entries.Count
+        && first.Entries.Zip(second.Entries, (a, b) =>
+            a.CapabilityNumber == b.CapabilityNumber && a.Name == b.Name && a.Resource == b.Resource
+            && a.Supported == b.Supported && a.Reason == b.Reason).All(x => x);
+
+    return (ok, ok ? "" : $"firstCount={first.Entries.Count} secondCount={second.Entries.Count}");
+}
+
+(bool, string) TestPlatformSupportMatrixOnWindowsAllSupported()
+{
+    var report = PlatformSupportMatrixBuilder.Build(isWindowsOverride: true);
+    var allSupported = report.Entries.All(e => e.Supported);
+    var noneMentionsNotSupported = report.Entries.All(e => !e.Reason.Contains("platform_not_supported"));
+
+    var ok = allSupported && noneMentionsNotSupported;
+    return (ok, ok ? "" : $"allSupported={allSupported} noneMentionsNotSupported={noneMentionsNotSupported}");
+}
+
+(bool, string) TestPlatformSupportMatrixOnNonWindowsMatchesGatewayBehavior()
+{
+    var report = PlatformSupportMatrixBuilder.Build(isWindowsOverride: false);
+
+    // The three entries that are genuinely cross-platform in
+    // WindowsNativeGateway today (verified by reading it, not guessed):
+    // 87 open/close (System.Diagnostics.Process.Start/CloseMainWindow),
+    // 92 process list/terminate (System.Diagnostics.Process), and 85
+    // redaction (pure pixel-buffer math, ScreenPrivacyGuard).
+    var crossPlatformSupported = report.Entries
+        .Where(e => e.Resource is "windows:window (open, close)" or "windows:process" or "windows:screen (guard intégré)")
+        .All(e => e.Supported);
+
+    var everythingElseDegraded = report.Entries
+        .Where(e => e.Resource is not ("windows:window (open, close)" or "windows:process" or "windows:screen (guard intégré)"))
+        .All(e => !e.Supported && e.Reason.StartsWith("platform_not_supported"));
+
+    var expectedSupportedCount = 3;
+    var actualSupportedCount = report.Entries.Count(e => e.Supported);
+
+    var ok = crossPlatformSupported && everythingElseDegraded && actualSupportedCount == expectedSupportedCount;
+    return (ok, ok ? "" : $"crossPlatformSupported={crossPlatformSupported} everythingElseDegraded={everythingElseDegraded} supportedCount={actualSupportedCount}/{expectedSupportedCount}");
 }
