@@ -14,7 +14,8 @@ versioning) + 171/172 (Storage Map + doublons) + 178 (Personal CRM) +
 185-188 (stats/dashboards) + 301/302 (kill switch plugin/modèle) + 165
 (timeline sémantique) + 227 (plugin registry local), plage 140-326, voir
 sections dédiées — toute la liste proposée le 2026-10-19 est maintenant
-livrée**.
+livrée, et confirmée en conditions 100% réelles sur une vraie machine Windows le 2026-10-19 (9/9 suites vertes hors l'échec pré-existant
+`Auren.Contracts.Tests`, Platform Support Matrix toujours 16/16)**.
 086-092, 095/096, et désormais **083-085 (capture d'écran, OCR, arbre
 d'accessibilité)** tous confirmés en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 — capture plein écran
 `1536x960`, capture fenêtre active `1199x616`, OCR réel (`lines=40`),
