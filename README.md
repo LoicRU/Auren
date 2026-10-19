@@ -1605,3 +1605,60 @@ contacté, pas en retard). `Auren.AcceptanceRunner` toujours 9/10 (même
 
 ### Prochaine étape logique
 185-188 (stats/dashboards).
+
+## Mise à jour : 185-188 (stats/dashboards)
+
+**Portée déduite du seul libellé** (même réserve que les capacités
+précédentes de cette plage) : un instantané en lecture seule de l'état
+du système — usage/coût modèle, activité du journal d'audit, état du
+Kill Switch et des gels d'urgence — plutôt que quatre tableaux de bord
+séparés inventés sans texte de manuel à suivre.
+
+```
+src/Auren.Contracts/StatsDashboardService.cs   DashboardSnapshot, AuditActivitySummary, la classe elle-même
+```
+
+**Rien de nouveau n'est stocké** : chaque champ vient d'un mécanisme déjà
+réel et recalculé à la demande — `TokenAnalyticsCollector.GetSummary()`
+(câblé dans `ModelRouter` depuis l'audit B-8), `AuditLog.ReadAll()` +
+`VerifyIntegrity()` (011/012), `KillSwitch.GetStatus()` (014),
+`EmergencyFreeze.GetStatus()` par catégorie (015).
+
+**Décision délibérée, trouvée en écrivant les tests, pas devinée à
+l'avance** : le tableau de bord est gated par le Policy Engine comme
+n'importe quelle autre capacité (ressource `dashboard:summary`) — et
+l'invariant du Kill Switch ("aucun grant, si permanent ou large soit-il,
+ne peut passer outre", `PolicyEngine.Evaluate`) s'applique **aussi** au
+tableau de bord : un Kill Switch engagé refuse même de regarder le
+tableau de bord qui montrerait qu'il est engagé. Pas une exception
+oubliée — un premier jet de test l'attendait comme un bug
+(`TestDashboardReflectsKillSwitchAndFreezeState`, qui engageait le Kill
+Switch puis s'attendait à lire l'instantané), a échoué, et la correction
+a été de corriger le test, pas le service : contourner l'invariant pour
+que la démo "marche" aurait été exactement le genre de chemin de
+contournement que `CLAUDE.md` interdit. À l'inverse, un gel d'urgence
+(`EmergencyFreeze`, catégorie `Network`/`Remote`/`Agents`) ne bloque PAS
+la consultation du tableau de bord — sa requête ne porte aucune
+catégorie, puisque lire un état déjà enregistré localement n'est ni un
+appel réseau, ni une action distante, ni une action d'agent — tout en
+rapportant correctement quelle(s) catégorie(s) sont gelées.
+
+**Vérifié par exécution réelle dans ce bac à sable** : 4 nouveaux tests
+dans `Auren.Contracts.Tests` (vérifiés 110/110 verts en isolant
+temporairement le seul test pré-existant qui plante le process entier
+dans ce bac à sable — voir `CLAUDE.md` — puis restaurés à l'identique,
+`git diff` vérifié vide sur ce test après coup) : agrégation nominale
+(comptes exacts d'autorisations/refus/succès/échecs, en tenant compte du
+fait que la propre vérification de policy du tableau de bord s'ajoute
+elle-même au compte), gel sans blocage, refus pendant le Kill Switch,
+refus sans grant. Câblé dans `Auren.Core/Program.cs` (nouveau grant
+`dashboard:summary`, instancié après `tokenAnalytics`) avec un bloc de
+démo généré en dernier, après tous les autres, pour refléter une vraie
+activité accumulée plutôt qu'une poignée d'appels choisis — vérifié par
+exécution réelle : `280 audit entries (149 allowed / 5 denied decisions,
+108 succeeded / 18 failed receipts, integrityIntact=True); model usage:
+7 completion(s) tracked`. `Auren.AcceptanceRunner` toujours 9/10 (même
+échec pré-existant `Auren.Contracts.Tests`).
+
+### Prochaine étape logique
+301/302 (kill switch plugin/modèle).
