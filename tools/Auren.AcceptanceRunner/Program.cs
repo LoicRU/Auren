@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Auren.Contracts.Acceptance;
+using Auren.Windows;
 
 // Capability 030, "Tests d'acceptation et Definition of Done automatisée"
 // — the orchestration half (see Auren.Contracts.Acceptance for the pure,
@@ -64,6 +65,21 @@ if (buildResult.ExitCode == 0)
 else
 {
     Console.WriteLine("Build failed — skipping all test suites.");
+}
+
+// Capacité 325 (Cross-platform Acceptance Harness) / 322 (Platform
+// Support Matrix) : le même registre déclaratif tourne tel quel ici,
+// qu'on soit sur ce bac à sable Linux ou sur une vraie machine Windows —
+// jamais transcrit à la main dans STATUS.md. Un seul adapter existe
+// aujourd'hui (Windows, 309) ; macOS/Linux/Android/iOS (310-313)
+// n'existent pas, donc n'apparaissent pas dans le rapport.
+if (buildResult.ExitCode == 0)
+{
+    var matrix = PlatformSupportMatrixBuilder.Build();
+    var matrixPath = Path.Combine(repoRoot, "platform-support-matrix.json");
+    File.WriteAllText(matrixPath, JsonSerializer.Serialize(matrix, new JsonSerializerOptions { WriteIndented = true }));
+    var supportedCount = matrix.Entries.Count(e => e.Supported);
+    Console.WriteLine($"Platform support matrix ({matrix.Adapter} on {matrix.OperatingSystemDescription}): {supportedCount}/{matrix.Entries.Count} entries supported. Written to {matrixPath}");
 }
 
 var allPassed = buildResult.ExitCode == 0 && suites.Count > 0 && suites.All(s => s.Passed);

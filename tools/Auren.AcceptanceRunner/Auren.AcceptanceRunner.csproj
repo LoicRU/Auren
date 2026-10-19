@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Auren.Contracts\Auren.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Auren.Windows\Auren.Windows.csproj" />
   </ItemGroup>
 
   <PropertyGroup>
