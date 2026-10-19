@@ -111,6 +111,7 @@ policy.GrantPermanent(ProcessRole.Core, "vault:llm/*", ["read", "write", "delete
 policy.GrantPermanent(ProcessRole.Tools, "vault:llm/*", ["read"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "memory:demo-conversation", ["write", "read", "delete", "export", "pin", "quarantine", "confirm", "declare_conflict", "resolve_conflict", "consolidate"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "memory:preferences:demo-user:*", ["write", "read"], RiskLevel.Medium, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "memory:config:demo.retry_policy", ["write", "read"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "memory:entities:demo-project", ["write", "read"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-stub", ["complete"], RiskLevel.Low, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-fast", ["complete"], RiskLevel.Medium, "system:bootstrap");
@@ -185,6 +186,7 @@ var episodicStore = new EpisodicMemoryStore(memoryDb, memoryKeyRing, policy, aud
 var memoryLifecycle = new MemoryLifecycle(memoryDb, policy, auditLog, logger);
 var conflictResolver = new MemoryConflictResolver(memoryDb, policy, auditLog, memoryLifecycle, logger);
 var preferenceStore = new UserPreferenceStore(episodicStore);
+var configVersionStore = new ConfigVersionStore(episodicStore);
 var entityStore = new StructuredEntityStore(episodicStore);
 // Token-optimization audit finding B-8: constructed here, before the
 // router, specifically so it can be wired into ModelRouter itself —
@@ -665,6 +667,27 @@ logger.Info(
     $"re-confirming the same value created no new version (reconfirm.MemoryId matches current={reconfirmResult.MemoryId == preferenceHistory.LastOrDefault()?.MemoryId}); " +
     $"full change history has {preferenceHistory.Count} version(s) (expected 2).",
     preferenceCorrelationId);
+
+// Demo: capability 248, config versioning — same correction mechanism as
+// 072 above, but for a system config value rather than a user
+// preference, plus the one thing preferences don't offer: an explicit
+// rollback to a prior version (itself recorded as one more version, not
+// a rewrite of history).
+var configCorrelationId = Guid.NewGuid().ToString("N");
+configVersionStore.Set(ProcessRole.SessionAgent, "demo.retry_policy", "3 attempts, 1s backoff", configCorrelationId);
+var firstVersionId = configVersionStore.GetHistory(ProcessRole.SessionAgent, "demo.retry_policy", configCorrelationId).Single().MemoryId;
+configVersionStore.Set(ProcessRole.SessionAgent, "demo.retry_policy", "5 attempts, exponential backoff", configCorrelationId);
+var configBeforeRollback = configVersionStore.GetCurrent(ProcessRole.SessionAgent, "demo.retry_policy", configCorrelationId);
+
+var configRollback = configVersionStore.RollbackTo(ProcessRole.SessionAgent, "demo.retry_policy", firstVersionId, configCorrelationId);
+var configAfterRollback = configVersionStore.GetCurrent(ProcessRole.SessionAgent, "demo.retry_policy", configCorrelationId);
+var configHistory = configVersionStore.GetHistory(ProcessRole.SessionAgent, "demo.retry_policy", configCorrelationId);
+
+logger.Info(
+    $"Config versioning demo -> value was '{configBeforeRollback}', rolled back ({configRollback.Success}) to '{configAfterRollback}' " +
+    $"(expected the original '3 attempts, 1s backoff'); full history has {configHistory.Count} version(s) (expected 3: set, change, rollback) — " +
+    "nothing was deleted, the rollback is itself a new, visible version.",
+    configCorrelationId);
 
 // Demo: capability 073, structured entity memory. Record a project and a
 // decision that relates to it, confirm the relationship resolves in both
