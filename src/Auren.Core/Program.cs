@@ -87,7 +87,11 @@ var killSwitch = new KillSwitch(policyDb, logger);
 // yet). The watchdog already respects it directly (see ProcessSupervisor):
 // it will not auto-restart a child while the switch is engaged.
 var emergencyFreeze = new EmergencyFreeze(policyDb, logger);
-var policy = new PolicyEngine(policyDb, logger, killSwitch, emergencyFreeze);
+// Capacités 301/302: a kill switch scoped to one named model/plugin
+// instead of everything (014) or a whole category (015) — see
+// ScopedKillSwitch's own doc comment for why it's a third, narrower tier.
+var scopedKillSwitch = new ScopedKillSwitch(policyDb, logger);
+var policy = new PolicyEngine(policyDb, logger, killSwitch, emergencyFreeze, scopedKillSwitch);
 
 // Bootstrap grants. In a real system these come from onboarding/config
 // (capability 031+), not source code — this is the equivalent of a
@@ -774,6 +778,30 @@ logger.Info(
     $"{cloudCircuitAfterFreeze.ConsecutiveFailures} failure(s) (expected unchanged from before the freeze — never attempted while frozen).",
     routerCorrelationId);
 emergencyFreeze.Unfreeze(FreezeCategory.Network, ProcessRole.Core, routerCorrelationId);
+
+// Demo: capacités 301/302, scoped kill switch — disable exactly one
+// named model, not everything (014) and not a whole category (015).
+// 'local-stub' is the one provider that reliably succeeds in this
+// sandbox (cloud/Ollama remain structurally eligible but genuinely fail
+// here, same as the Quality-priority demo above) — disabling it
+// specifically means every attempt now genuinely fails, an honest result
+// rather than a cherry-picked success.
+var scopedCorrelationId = Guid.NewGuid().ToString("N");
+scopedKillSwitch.Engage("model:local-stub", ProcessRole.Core, "demo: disable one specific model without a global kill switch", scopedCorrelationId);
+var routedWhileModelDisabled = await modelRouter.RouteAsync(ProcessRole.SessionAgent,
+    new ModelRequest { Prompt = "Summarize the project status.", Priority = RoutingPriority.Quality }, cts.Token, scopedCorrelationId);
+var unrelatedResourceStillAllowed = policy.Evaluate(
+    new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "memory:preferences:demo-user:response_style", Action = "read", Risk = RiskLevel.Medium },
+    scopedCorrelationId);
+scopedKillSwitch.Resume("model:local-stub", scopedCorrelationId);
+var routedAfterResume = await modelRouter.RouteAsync(ProcessRole.SessionAgent,
+    new ModelRequest { Prompt = "Summarize the project status.", Priority = RoutingPriority.Quality }, cts.Token, scopedCorrelationId);
+logger.Info(
+    $"Scoped kill switch demo -> with 'model:local-stub' specifically disabled, routing success={routedWhileModelDisabled.Success} error={routedWhileModelDisabled.Error} " +
+    "(expected a genuine failure in this sandbox — the one normally-reliable provider is the one now disabled); " +
+    $"an unrelated resource stayed allowed={unrelatedResourceStillAllowed.Allowed} (expected true); " +
+    $"after resuming, routed to '{routedAfterResume.ProviderUsed}' (expected local-stub again).",
+    scopedCorrelationId);
 
 // Demo: capacités 119-130, email/calendrier, en conditions réelles si
 // l'utilisateur a configuré l'app OAuth Google (voir docs/setup-manual.md).
