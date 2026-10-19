@@ -52,14 +52,21 @@ public sealed class PolicyEngine
     private readonly StructuredLogger _logger;
     private readonly KillSwitch _killSwitch;
     private readonly EmergencyFreeze _emergencyFreeze;
+    private readonly ScopedKillSwitch? _scopedKillSwitch;
     private readonly object _lock = new();
 
-    public PolicyEngine(SqliteDatabase db, StructuredLogger logger, KillSwitch killSwitch, EmergencyFreeze emergencyFreeze)
+    /// <summary><paramref name="scopedKillSwitch"/> (capacités 301/302) is
+    /// optional and defaults to none, so every existing caller that
+    /// doesn't pass one gets the exact same behavior as before — adding
+    /// this tier never changes what an existing test or integration point
+    /// already relied on.</summary>
+    public PolicyEngine(SqliteDatabase db, StructuredLogger logger, KillSwitch killSwitch, EmergencyFreeze emergencyFreeze, ScopedKillSwitch? scopedKillSwitch = null)
     {
         _db = db;
         _logger = logger;
         _killSwitch = killSwitch;
         _emergencyFreeze = emergencyFreeze;
+        _scopedKillSwitch = scopedKillSwitch;
         // Migration is applied by the caller (see CoreMigrations.All) —
         // this constructor no longer runs it directly. Two components
         // (this one and KillSwitch) share one database file, and each
@@ -173,6 +180,22 @@ public sealed class PolicyEngine
                     $"Policy denied: {request.Subject} action='{request.Action}' on '{request.Resource}' — {category} is under emergency freeze.",
                     correlationId);
                 return PolicyDecision.Deny($"category_frozen:{category}");
+            }
+
+            // Capacités 301/302: a scoped kill switch, checked next — after
+            // the category freeze, still before any grant lookup, and
+            // still unconditional for the resources it covers (same "no
+            // grant overrides this" principle as the global kill switch,
+            // just narrowed to a specific model/plugin/etc. instead of
+            // everything). Nothing changes for any request outside what's
+            // currently engaged, and nothing changes at all when no
+            // ScopedKillSwitch was ever supplied.
+            if (_scopedKillSwitch?.FindBlockingScope(request.Resource) is { } blockingScope)
+            {
+                _logger.Warn(
+                    $"Policy denied: {request.Subject} action='{request.Action}' on '{request.Resource}' — scoped kill switch '{blockingScope}' is engaged.",
+                    correlationId);
+                return PolicyDecision.Deny($"scoped_kill_switch_engaged:{blockingScope}");
             }
 
             var now = DateTimeOffset.UtcNow;

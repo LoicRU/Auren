@@ -19,6 +19,7 @@ public static class CoreMigrations
         PolicyEngine.GrantsTableMigration,
         KillSwitch.KillSwitchTableMigration,
         EmergencyFreeze.FreezeTableMigration,
+        ScopedKillSwitch.ScopedKillSwitchTableMigration,
     ];
 
     public static int ApplyAll(SqliteDatabase db, StructuredLogger logger) =>
