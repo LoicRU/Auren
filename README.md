@@ -1818,3 +1818,71 @@ toujours 9/10 (même échec pré-existant `Auren.Contracts.Tests`).
 Dernière capacité de la liste proposée le 2026-10-16/19 (248, 171/172,
 178, 185-188, 301/302, 165, 227) — toutes livrées et vérifiées dans ce
 bac à sable. Prochaine liste à établir.
+
+## Mise à jour : 034-051 (voix — STT whisper.cpp + TTS Piper)
+
+Décision déjà prise le 2026-10-16 (`docs/setup-manual.md`) : pas de
+fournisseur cloud, deux outils compilés/téléchargés localement —
+[whisper.cpp](https://github.com/ggerganov/whisper.cpp) pour la
+reconnaissance vocale, [Piper](https://github.com/rhasspy/piper) pour la
+synthèse. Cette mise à jour les implémente et les câble pour de vrai.
+
+```
+vendor/                        binaires + modèles compilés/téléchargés ici, jamais committés (.gitignore)
+src/Auren.Audio/VendorPaths.cs résolution des chemins (env var prioritaire, sinon défaut relatif au dépôt)
+src/Auren.Audio/WhisperSttEngine.cs / PiperTtsEngine.cs   les deux wrappers
+tests/Auren.Audio.Tests/       nouvelle, 10e suite d'acceptance
+```
+
+**Binaires réellement compilés/téléchargés dans ce bac à sable, pas
+supposés présents** : whisper.cpp cloné et compilé avec cmake (cmake
+lui-même absent du système, installé via pip dans un venv dédié — `gcc`/
+`g++`/`make`/`git` étaient déjà là) ; modèle `ggml-base.bin` (147 Mo)
+depuis Hugging Face. Piper : binaire Linux x86_64 prébuilt (release
+GitHub officielle, pas de compilation nécessaire) + voix française
+`fr_FR-siwis-medium` (63 Mo, Hugging Face). Vérifiés en ligne de
+commande avant d'écrire la moindre ligne de C# : un vrai `.wav` généré,
+une vraie transcription obtenue, aller-retour complet.
+
+**Même classe de bug que l'interop PowerShell (083-085) évitée
+préventivement** : whisper.cpp et Piper démarrent la lecture de
+stdout/stderr avant `WaitForExit`, jamais après — le deadlock de pipe
+documenté plus haut dans ce fichier n'a pas eu l'occasion de se
+reproduire ici, corrigé avant d'exister plutôt qu'après coup.
+
+**Câblage identique à `system_ping` (067), aucun chemin parallèle
+inventé** : deux `ToolDefinition` (`stt_transcribe`, `tts_synthesize`)
+ciblant `ProcessRole.Audio`, dispatchées par le `ToolCaller` existant —
+vérification du droit du *caller* à invoquer l'outil, puis IPC réelle
+vers le process enfant `Auren.Audio` (déjà supervisé, déjà dans
+`ProcessSupervisor`), puis vérification du droit du process *cible* à
+exécuter l'action. Deux couches indépendantes, comme partout ailleurs
+dans ce projet — pas de raccourci parce que c'est un nouveau domaine.
+Binaire/modèle absent ⇒ `stt_not_configured`/`tts_not_configured`
+honnête (même "guide me" pattern qu'`AnthropicCloudProvider` sans clé
+API), jamais une exception qui remonte jusqu'à l'appelant.
+
+**Vérifié par exécution réelle dans ce bac à sable** : `dotnet build
+Auren.sln` 0 warning/0 erreur. `Auren.Audio.Tests` (nouveau) 6/6 —
+synthèse réelle produisant un WAV RIFF/WAVE non vide, refus texte vide,
+refus binaire absent, aller-retour réel texte→parole→texte (whisper.cpp
+retrouve correctement "Bonjour" dans l'audio généré par Piper — le reste
+de la phrase varie d'un run à l'autre, une voix synthétique lisant un
+nom de marque inhabituel n'est pas toujours transcrite à l'identique,
+pas un bug du code), refus fichier audio absent, refus modèle absent.
+Programme réel (`dotnet run --project src/Auren.Core`), aller-retour à
+travers toute la pile IPC/Policy Engine, pas un appel direct aux
+moteurs : `Voice demo -> synthesize: success=True ... transcribe:
+success=True result={"text":"Bonjour, je suis Orène."}`.
+`Auren.AcceptanceRunner` : **10/11** (nouvelle suite verte, même échec
+pré-existant `Auren.Contracts.Tests`, rien de cassé ailleurs).
+
+**Hors de portée ici** : capture micro et lecture haut-parleur en direct
+(pas de matériel dans ce bac à sable) ; whisper.cpp compilé et Piper
+téléchargé sous Windows (les binaires Linux d'ici sont inutilisables là-
+bas) — instructions pas-à-pas ajoutées à `docs/setup-manual.md`
+section 2.1 pour que l'utilisateur confirme la même chose chez lui.
+
+### Prochaine étape logique
+À établir : confirmation voix sous Windows, ou nouvelle liste
+de capacités parmi les ~90-100 restantes du triage 140-326.

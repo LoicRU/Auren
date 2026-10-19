@@ -1,10 +1,9 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.33** · **Tests : 9/10 suites vertes, confirmé sur machine
-Windows réelle le 2026-10-19** (seul échec :
+**Version : v3.34** · **Tests : 10/11 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
-~94 / 326 (~29 %) + 119-130 (Google) confirmé en conditions 100% réelles
+~96 / 326 (~29 %) + 119-130 (Google) confirmé en conditions 100% réelles
 sur une vraie machine + 083-096, le groupe Windows natif complet (y compris 089
 volume par application, maintenant confirmé lui aussi, voir section
 dédiée) tous confirmés en conditions 100% réelles, à l'exception de
@@ -12,10 +11,13 @@ dédiée) tous confirmés en conditions 100% réelles, à l'exception de
 (Platform Support Matrix, confirmée 16/16 sur Windows) + 248 (config
 versioning) + 171/172 (Storage Map + doublons) + 178 (Personal CRM) +
 185-188 (stats/dashboards) + 301/302 (kill switch plugin/modèle) + 165
-(timeline sémantique) + 227 (plugin registry local), plage 140-326, voir
-sections dédiées — toute la liste proposée le 2026-10-19 est maintenant
-livrée, et confirmée en conditions 100% réelles sur une vraie machine Windows le 2026-10-19 (9/9 suites vertes hors l'échec pré-existant
-`Auren.Contracts.Tests`, Platform Support Matrix toujours 16/16)**.
+(timeline sémantique) + 227 (plugin registry local), plage 140-326,
+toute la liste proposée le 2026-10-19 livrée et confirmée en conditions
+100% réelles sur une vraie machine Windows le même jour (9/9 suites
+vertes hors l'échec pré-existant, Platform Support Matrix 16/16) + **034-051
+(voix : STT whisper.cpp + TTS Piper), moteurs faits et confirmés par
+exécution réelle dans ce bac à sable (pas encore testés sur Windows ni
+avec un vrai micro/haut-parleur), voir section dédiée**.
 086-092, 095/096, et désormais **083-085 (capture d'écran, OCR, arbre
 d'accessibilité)** tous confirmés en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 — capture plein écran
 `1536x960`, capture fenêtre active `1199x616`, OCR réel (`lines=40`),
@@ -88,7 +90,7 @@ Détail historique, bugs et décisions : voir `README.md`.
 ## Bloqué (honnêtement hors de portée sans aide)
 | Bloc | Pourquoi |
 |---|---|
-| Audio / voix (034-051) | pas de micro/matériel dans le bac à sable |
+| Audio / voix (034-051), capture micro et lecture haut-parleur en direct uniquement | moteurs STT/whisper.cpp et TTS/Piper faits et confirmés réels (voir section dédiée) ; seuls le micro et le haut-parleur manquent dans ce bac à sable |
 | Windows natif, volume par application | 083-096 faits (voir section dédiée) ; reste seulement le volume par application (pas seulement global, 089) |
 | Navigateur automatisé (104-110) | pas de paquet d'automatisation |
 | Analyse de code AST (116, 118) | demande Roslyn (NuGet bloqué ici) |
@@ -652,6 +654,66 @@ serveur ASP.NET Core de `Auren.Onboarding` et en confirmant par `curl`
 que le CSS corrigé est bien servi — pas de test automatisé navigateur
 possible ici (hors de portée du bac à sable, voir plus haut).
 
+## Voix/audio — 034-051 (2026-10-19, moteurs réels dans `Auren.Audio`)
+
+Décision prise le 2026-10-16 (`docs/setup-manual.md`, section 2) :
+whisper.cpp (STT) + Piper (TTS), local/offline, aucun appel réseau à
+l'exécution — implémentée et confirmée par exécution réelle le
+2026-10-19.
+
+```
+vendor/whisper.cpp/, vendor/piper/, vendor/piper-voices/   binaires + modèles, jamais committés (.gitignore)
+src/Auren.Audio/VendorPaths.cs                              résolution des chemins (env var, sinon défaut relatif au dépôt)
+src/Auren.Audio/WhisperSttEngine.cs                         wrapper whisper-cli
+src/Auren.Audio/PiperTtsEngine.cs                            wrapper piper
+src/Auren.Audio/Program.cs                                   actions "transcribe"/"synthesize" du process enfant Audio
+tests/Auren.Audio.Tests/                                     10e suite, 6/6 tests réels
+```
+
+**Binaires compilés/téléchargés pour de vrai dans ce bac à sable** :
+whisper.cpp cloné et compilé via cmake (cmake lui-même installé via pip
+dans un venv, absent du système) — modèle `ggml-base.bin` (147 Mo,
+Hugging Face). Piper : binaire Linux x86_64 prébuilt (release GitHub) +
+voix française `fr_FR-siwis-medium` (Hugging Face, 63 Mo). Les deux
+produisent un vrai fichier `.wav` lisible et une vraie transcription —
+vérifié en ligne de commande avant d'écrire une ligne de C#, puis par la
+suite de tests, puis par le programme réel.
+
+**Même leçon anti-deadlock que l'interop PowerShell (083-085, voir plus
+haut)** appliquée préventivement ici : les deux moteurs démarrent la
+lecture de stdout/stderr *avant* `WaitForExit`, jamais après — jamais
+mordus par ce bug précis cette fois, corrigé avant d'exister.
+
+**Câblage identique à `system_ping` (067)**, pas un chemin parallèle :
+deux `ToolDefinition` (`stt_transcribe`, `tts_synthesize`) ciblant
+`ProcessRole.Audio`, dispatchées par `ToolCaller` → vérification du
+droit d'invoquer le caller (`tool:stt_transcribe`/`tool:tts_synthesize`)
+→ IPC réelle vers le process enfant `Auren.Audio` → vérification du
+droit du process cible (`process:Audio`) → exécution. Dégradation
+honnête `stt_not_configured`/`tts_not_configured` si binaire/modèle
+absent (ex. machine Windows réelle avant qu'il installe `vendor/`) —
+jamais une exception.
+
+**Vérifié par exécution réelle dans ce bac à sable** : `dotnet build
+Auren.sln` 0 warning/0 erreur. `Auren.Audio.Tests` (nouveau, 6/6) :
+synthèse réelle (vrai WAV RIFF/WAVE non vide), refus texte vide, refus
+binaire absent, aller-retour réel texte→parole→texte (whisper.cpp
+transcrit bien "Bonjour" dans l'audio généré par Piper — le reste de la
+phrase varie selon les runs, une voix synthétique lisant un nom de
+marque inhabituel n'est pas toujours transcrite à l'identique, pas un
+bug), refus fichier audio absent, refus modèle absent. Programme réel
+(`dotnet run --project src/Auren.Core`) : `Voice demo -> synthesize:
+success=True ... transcribe: success=True result={"text":"Bonjour, je
+suis Orène."}` — un aller-retour complet à travers toute la pile IPC/
+Policy Engine, pas un appel direct aux moteurs. Suite d'acceptance
+complète : **10/11** (nouvelle 10e suite verte, même échec pré-existant
+`Auren.Contracts.Tests`, rien de cassé ailleurs).
+
+**Hors de portée ici, à confirmer sur une vraie machine** : capture micro et lecture
+haut-parleur en direct (pas de matériel dans ce bac à sable) ; whisper.cpp
+compilé et Piper téléchargé sous Windows (binaires Linux inutilisables
+là-bas, `vendor/` jamais committé par design).
+
 ## À faire côté utilisateur
 - **325/322 (Platform Support Matrix)** : confirmé en conditions 100%
   réelles le 2026-10-19 (`16/16 entries supported`). Rien à refaire.
@@ -665,9 +727,13 @@ possible ici (hors de portée du bac à sable, voir plus haut).
   conditions 100% réelles (voir section dédiée plus haut). Microsoft
   reste optionnel (même marche à suivre, voir `docs/setup-manual.md`)
   si l'utilisateur veut aussi connecter un compte Microsoft.
-- **Voix/audio (034-051)** : décision prise — whisper.cpp + Piper,
-  local/offline, rien à créer côté utilisateur pour l'instant (voir
-  `docs/setup-manual.md`, section 2).
+- **Voix/audio (034-051)** : moteurs STT (whisper.cpp) et TTS (Piper)
+  faits, câblés, confirmés en exécution réelle dans ce bac à sable (voir
+  section dédiée). Reste côté utilisateur : compiler whisper.cpp + télécharger
+  Piper sous Windows (`vendor/`, jamais committé — voir
+  `docs/setup-manual.md`, section 2) pour confirmer la même chose
+  chez lui, puis la capture micro / lecture haut-parleur en direct,
+  impossibles à tester ici faute de matériel.
 - **Windows natif (086-092)** : fait, confirmé en conditions 100%
   réelles le 2026-10-16 (voir section dédiée plus haut). Rien à refaire.
   `Lock`/`Sleep`/`Restart`/`Shutdown`, `MoveApplicationWindow`/
@@ -699,3 +765,12 @@ possible ici (hors de portée du bac à sable, voir plus haut).
   projet) — désactivable dans `Paramètres` → `Confidentialité et
   sécurité` → `Sécurité Windows` → `Contrôle des applications et du
   navigateur`.
+
+## UI / design (2026-10-19)
+
+Habillage de `Auren.Onboarding` refait sur la palette « Terre cuite »
+(clair + sombre), comportement inchangé — voir `UI-CONVENTIONS.md` pour
+les règles et la table de variables. Nouveau `wwwroot/tokens.css`,
+`style.css` réécrit pour n'utiliser que ces variables. **Rendu visuel à
+valider par l'utilisateur** (voir message de livraison pour quoi tester en clair
+et en sombre).

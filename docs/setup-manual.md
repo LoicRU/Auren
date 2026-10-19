@@ -100,20 +100,59 @@ et non des appels réseau, ils n'ont rien à voir avec le filtre
 `EmergencyFreeze` (zero-cloud) : pas de contournement possible à
 surveiller, ils ne passent simplement jamais par ce chemin.
 
-**Ce qui est testable sans toi, dans le bac à sable** (vérifié :
-accès réseau sortant OK vers github.com/huggingface.co, `gcc`/`g++`/
-`make`/`git` présents) :
-- Compiler whisper.cpp, télécharger un petit modèle, transcrire un
-  fichier `.wav` existant → texte.
-- Générer un `.wav` à partir d'un texte avec Piper.
+**Mise à jour 2026-10-19 : fait et confirmé par exécution réelle dans ce
+bac à sable** — compilé whisper.cpp pour de vrai, téléchargé un modèle
+(`ggml-base.bin`) et la voix française Piper (`fr_FR-siwis-medium`),
+câblé dans `Auren.Core`/`Auren.Audio` (capacités `stt_transcribe`/
+`tts_synthesize`, même mécanisme que `system_ping`). Testé réellement :
+synthèse → vrai fichier `.wav`, transcription → vrai texte, aller-retour
+complet à travers la pile IPC/Policy Engine (voir `STATUS.md`, section
+"Voix/audio — 034-051").
 
-**Ce qu'il faudra valider chez toi, avec du vrai matériel** :
+### 2.1 Ce qu'il te reste à faire, sous Windows
+
+Les binaires/modèles vivent dans `vendor/` à la racine du dépôt — gros,
+spécifiques à l'OS, jamais committés (`.gitignore`). Ceux compilés ici
+sont du Linux, inutilisables chez toi ; il faut les refaire sous Windows
+(une seule fois) :
+
+1. **whisper.cpp** : nécessite CMake et un compilateur C++ (Visual
+   Studio avec le workload "Développement Desktop en C++", ou juste les
+   "Build Tools for Visual Studio" si tu ne veux pas l'IDE complet).
+   ```powershell
+   cd vendor
+   git clone --depth 1 https://github.com/ggerganov/whisper.cpp.git
+   cd whisper.cpp
+   cmake -B build
+   cmake --build build --config Release
+   mkdir models
+   curl -L -o models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+   ```
+   Le binaire attendu est `vendor/whisper.cpp/build/bin/Release/whisper-cli.exe`
+   (ou `build/bin/whisper-cli.exe` selon le générateur CMake utilisé —
+   dis-moi lequel une fois fait, j'ajusterai `VendorPaths.cs` si besoin,
+   ou pose directement `AUREN_WHISPER_BIN` dans ton environnement avec
+   le vrai chemin).
+2. **Piper** (pas de compilation, un binaire prêt à l'emploi) :
+   télécharge `piper_windows_amd64.zip` depuis
+   [la release GitHub](https://github.com/rhasspy/piper/releases/tag/2023.11.14-2),
+   dézippe dans `vendor/piper/`.
+   ```powershell
+   mkdir vendor\piper-voices\fr_FR-siwis-medium
+   curl -L -o vendor\piper-voices\fr_FR-siwis-medium\fr_FR-siwis-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx
+   curl -L -o vendor\piper-voices\fr_FR-siwis-medium\fr_FR-siwis-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json
+   ```
+3. Lance `dotnet run --project tools/Auren.AcceptanceRunner` — la suite
+   `Auren.Audio.Tests` (10e) devrait passer à 6/6 si les deux binaires
+   sont au bon endroit. Si un chemin par défaut ne correspond pas chez
+   toi, quatre variables d'environnement existent pour le surcharger
+   explicitement (même "guide me" pattern que `ANTHROPIC_API_KEY`) :
+   `AUREN_WHISPER_BIN`, `AUREN_WHISPER_MODEL`, `AUREN_PIPER_BIN`,
+   `AUREN_PIPER_VOICE`.
+
+**Ce qu'il faudra valider chez toi ensuite, avec du vrai matériel** :
 - Capture micro en direct (pas de micro ici).
 - Lecture haut-parleur en direct (pas de haut-parleur ici).
-
-Rien à préparer de ton côté pour l'instant — je lance l'intégration
-quand tu me donnes le feu vert, et je reviendrai avec ce qui reste à
-tester chez toi une fois le code écrit.
 
 ---
 
@@ -124,4 +163,4 @@ tester chez toi une fois le code écrit.
 | 1 | Créer l'app OAuth Google (Cloud Console) | Lecture/envoi email + calendrier Google |
 | 2 | Créer l'app OAuth Microsoft (portail Entra) | Lecture/envoi email + calendrier Outlook |
 | 3 | Poser les variables d'environnement correspondantes sur ta machine | Je câble `Program.cs` dès que tu me dis "fait" |
-| 4 | Choisir un fournisseur STT/TTS (ou confirmer "offline uniquement") | Débloque le travail sur la voix (034-051) |
+| 4 | Compiler whisper.cpp + télécharger Piper sous Windows (section 2.1) | Confirme la voix (034-051) chez toi — déjà fait et testé côté bac à sable |
