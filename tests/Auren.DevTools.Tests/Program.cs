@@ -255,8 +255,14 @@ async Task<(bool, string)> TestDevCommandRunnerHandlesRealTimeout()
     var workDir = Path.Combine(Path.GetTempPath(), $"auren-devtools-timeout-test-{Guid.NewGuid():N}");
     Directory.CreateDirectory(workDir);
 
+    // `sleep` doesn't exist on Windows; PING against localhost blocks for a
+    // comparable, real amount of time using a binary present by default.
+    var (sleepFile, sleepArgs) = OperatingSystem.IsWindows()
+        ? (Path.Combine(Environment.SystemDirectory, "PING.EXE"), "-n 3 127.0.0.1")
+        : ("sleep", "2");
+
     var (exitCode, _, timedOut) = await Auren.DevTools.ProcessRunner.RunAsync(
-        "sleep", "2", workDir, TimeSpan.FromMilliseconds(100), CancellationToken.None);
+        sleepFile, sleepArgs, workDir, TimeSpan.FromMilliseconds(100), CancellationToken.None);
 
     var ok = timedOut && exitCode == -1;
     return (ok, ok ? "" : $"exitCode={exitCode} timedOut={timedOut}");

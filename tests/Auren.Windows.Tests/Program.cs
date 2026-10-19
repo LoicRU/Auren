@@ -13,6 +13,12 @@ using Auren.Windows;
 // here too, since System.Diagnostics.Process is cross-platform in .NET —
 // those are tested against real child processes, not mocked.
 
+// A real, headless, long-running child process to open/terminate/close
+// against — no GUI, no NuGet package, present by default on both OSes.
+(string Path, string Args) SleepCommand(int seconds) => OperatingSystem.IsWindows()
+    ? (System.IO.Path.Combine(Environment.SystemDirectory, "PING.EXE"), $"-n {seconds + 1} 127.0.0.1")
+    : ("/bin/sleep", seconds.ToString());
+
 var results = new List<(string Name, bool Passed, string Detail)>();
 
 {
@@ -301,7 +307,8 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
 (bool, string) TestOpenApplicationRealProcessStarts()
 {
     var (gateway, _, _) = NewStack([(ProcessRole.Tools, "windows:window", new[] { "open" }, RiskLevel.Medium)]);
-    var result = gateway.OpenApplication(ProcessRole.Tools, "/bin/sleep", "2", NewCorrelationId());
+    var (sleepPath, sleepArgs) = SleepCommand(2);
+    var result = gateway.OpenApplication(ProcessRole.Tools, sleepPath, sleepArgs, NewCorrelationId());
     if (!result.Success || result.ProcessId is null)
         return (false, $"Success={result.Success} Error={result.Error}");
 
@@ -325,7 +332,8 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
         (ProcessRole.Tools, "windows:process", new[] { "terminate" }, RiskLevel.High)
     ]);
 
-    var started = gateway.OpenApplication(ProcessRole.Tools, "/bin/sleep", "30", NewCorrelationId());
+    var (sleepPath, sleepArgs) = SleepCommand(30);
+    var started = gateway.OpenApplication(ProcessRole.Tools, sleepPath, sleepArgs, NewCorrelationId());
     if (!started.Success || started.ProcessId is null)
         return (false, $"setup failed: Success={started.Success} Error={started.Error}");
 
@@ -346,10 +354,11 @@ static string NewCorrelationId() => Guid.NewGuid().ToString("N");
         (ProcessRole.Tools, "windows:window", new[] { "open", "close" }, RiskLevel.Medium)
     ]);
 
-    // /bin/sleep is a headless process: CloseMainWindow() has nothing to
+    // A headless console process: CloseMainWindow() has nothing reliable to
     // ask, so a graceful close genuinely cannot succeed — without
     // allowForce, the process must be left running, not killed anyway.
-    var started = gateway.OpenApplication(ProcessRole.Tools, "/bin/sleep", "30", NewCorrelationId());
+    var (sleepPath, sleepArgs) = SleepCommand(30);
+    var started = gateway.OpenApplication(ProcessRole.Tools, sleepPath, sleepArgs, NewCorrelationId());
     if (!started.Success || started.ProcessId is null)
         return (false, $"setup failed: Success={started.Success} Error={started.Error}");
 
