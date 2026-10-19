@@ -89,10 +89,14 @@ static string FindOnboardingDll()
 
 static Process StartServer(string dllPath, int port)
 {
+    // Not redirected: nothing here ever reads these streams, and a
+    // redirected pipe nobody drains fills up and makes the server block
+    // mid-request trying to write a log line — the same deadlock class
+    // already found and fixed in the PowerShell-delegated interop (see
+    // STATUS.md), just with Kestrel's own request logging as the trigger
+    // instead of a big OCR/accessibility JSON payload.
     var psi = new ProcessStartInfo("dotnet", $"\"{dllPath}\"")
     {
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
         UseShellExecute = false,
     };
     psi.EnvironmentVariables["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
