@@ -98,6 +98,26 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("freeze observability: freeze/unfreeze are valid JSON with category, reason, correlation_id", passed, detail));
 }
 {
+    var (passed, detail) = TestScopedKillSwitchNominalBlocksOnlyItsOwnScope();
+    results.Add(("scoped kill switch (301/302) nominal: engaging 'model:local-ollama' blocks only that model, a sibling model keeps working", passed, detail));
+}
+{
+    var (passed, detail) = TestScopedKillSwitchNeverSwallowsASiblingByNamePrefix();
+    results.Add(("scoped kill switch (301/302) boundary: a textual-prefix sibling ('model:local-ollama-v2') is never wrongly blocked by 'model:local-ollama'", passed, detail));
+}
+{
+    var (passed, detail) = TestScopedKillSwitchResumeRestoresNormalOperation();
+    results.Add(("scoped kill switch (301/302) resume: resuming a specific scope restores normal operation for it, and it's no longer listed as engaged", passed, detail));
+}
+{
+    var (passed, detail) = TestScopedKillSwitchPersistsAcrossRestart();
+    results.Add(("scoped kill switch (301/302) crash + recovery: an engaged scope survives a full restart, loaded fresh from disk", passed, detail));
+}
+{
+    var (passed, detail) = TestScopedKillSwitchDoesNotChangeBehaviorWhenNoneSupplied();
+    results.Add(("scoped kill switch (301/302) backward compatibility: a PolicyEngine built the old way (no ScopedKillSwitch given) behaves exactly as before", passed, detail));
+}
+{
     var (passed, detail) = TestDeviceRevokedMidSessionDeniesOldCommands();
     results.Add(("freeze cas limite: revoking a device mid-session denies its subsequent commands immediately", passed, detail));
 }
@@ -1150,6 +1170,107 @@ static (SqliteDatabase Db, PolicyEngine Policy, EmergencyFreeze Freeze, string P
     return (ok, ok ? "" : $"allValidJson={allValidJson} hasCorrelationId={hasCorrelationId} hasEngagedMessage={hasEngagedMessage} hasResumedMessage={hasResumedMessage}");
 }
 
+// ---- ScopedKillSwitch tests (capacités 301/302) ----
+
+static (SqliteDatabase Db, PolicyEngine Policy, ScopedKillSwitch ScopedKillSwitch, string Path) NewPolicyWithScopedKillSwitch(StructuredLogger? logger = null)
+{
+    var path = NewStorePath();
+    var log = logger ?? new StructuredLogger(ProcessRole.Core);
+    var db = new SqliteDatabase(path);
+    CoreMigrations.ApplyAll(db, log);
+    var scopedKillSwitch = new ScopedKillSwitch(db, log);
+    var policy = new PolicyEngine(db, log, new KillSwitch(db, log), new EmergencyFreeze(db, log), scopedKillSwitch);
+    return (db, policy, scopedKillSwitch, path);
+}
+
+(bool, string) TestScopedKillSwitchNominalBlocksOnlyItsOwnScope()
+{
+    var (_, policy, scoped, _) = NewPolicyWithScopedKillSwitch();
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-ollama", ["complete"], RiskLevel.Low, "test");
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-fast", ["complete"], RiskLevel.Low, "test");
+
+    var ollamaBefore = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "model:local-ollama", Action = "complete", Risk = RiskLevel.Low });
+
+    scoped.Engage("model:local-ollama", ProcessRole.Core, "model misbehaving, disabling it specifically");
+
+    var ollamaWhileEngaged = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "model:local-ollama", Action = "complete", Risk = RiskLevel.Low });
+    // The whole point vs. the global kill switch: a sibling model, and
+    // everything else, must keep working untouched.
+    var cloudFastWhileEngaged = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "model:cloud-fast", Action = "complete", Risk = RiskLevel.Low });
+
+    var ok = ollamaBefore.Allowed
+        && !ollamaWhileEngaged.Allowed && ollamaWhileEngaged.Reason == "scoped_kill_switch_engaged:model:local-ollama"
+        && cloudFastWhileEngaged.Allowed;
+
+    return (ok, ok ? "" :
+        $"ollamaBefore.Allowed={ollamaBefore.Allowed} ollamaWhileEngaged.Allowed={ollamaWhileEngaged.Allowed} reason={ollamaWhileEngaged.Reason} " +
+        $"cloudFastWhileEngaged.Allowed={cloudFastWhileEngaged.Allowed}");
+}
+
+(bool, string) TestScopedKillSwitchNeverSwallowsASiblingByNamePrefix()
+{
+    var (_, policy, scoped, _) = NewPolicyWithScopedKillSwitch();
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-ollama", ["complete"], RiskLevel.Low, "test");
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-ollama-v2", ["complete"], RiskLevel.Low, "test");
+
+    scoped.Engage("model:local-ollama", ProcessRole.Core, "test");
+
+    var exactMatch = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "model:local-ollama", Action = "complete", Risk = RiskLevel.Low });
+    // A textual prefix match ("model:local-ollama" is a string-prefix of
+    // "model:local-ollama-v2") would wrongly block this sibling — only a
+    // colon-bounded ancestor should ever match.
+    var siblingNotMatched = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "model:local-ollama-v2", Action = "complete", Risk = RiskLevel.Low });
+
+    var ok = !exactMatch.Allowed && siblingNotMatched.Allowed;
+    return (ok, ok ? "" : $"exactMatch.Allowed={exactMatch.Allowed} siblingNotMatched.Allowed={siblingNotMatched.Allowed}");
+}
+
+(bool, string) TestScopedKillSwitchResumeRestoresNormalOperation()
+{
+    var (_, policy, scoped, _) = NewPolicyWithScopedKillSwitch();
+    policy.GrantPermanent(ProcessRole.SessionAgent, "plugin:some-plugin", ["invoke"], RiskLevel.Low, "test");
+
+    scoped.Engage("plugin:some-plugin", ProcessRole.Core, "test");
+    var whileEngaged = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:some-plugin", Action = "invoke", Risk = RiskLevel.Low });
+
+    scoped.Resume("plugin:some-plugin");
+    var afterResume = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:some-plugin", Action = "invoke", Risk = RiskLevel.Low });
+
+    var ok = !whileEngaged.Allowed && afterResume.Allowed && scoped.ListEngaged().Count == 0;
+    return (ok, ok ? "" : $"whileEngaged.Allowed={whileEngaged.Allowed} afterResume.Allowed={afterResume.Allowed} stillListed={scoped.ListEngaged().Count}");
+}
+
+(bool, string) TestScopedKillSwitchPersistsAcrossRestart()
+{
+    var path = NewStorePath();
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var db = new SqliteDatabase(path);
+    CoreMigrations.ApplyAll(db, logger);
+    var scoped = new ScopedKillSwitch(db, logger);
+    scoped.Engage("model:cloud-premium", ProcessRole.Core, "persisted test engage");
+
+    // "Restart": a brand-new instance loaded from the same database file.
+    var db2 = new SqliteDatabase(path);
+    var scoped2 = new ScopedKillSwitch(db2, logger);
+
+    var ok = scoped2.IsEngaged("model:cloud-premium") && scoped2.ListEngaged().Single().ScopeKey == "model:cloud-premium";
+    return (ok, ok ? "" : $"IsEngaged={scoped2.IsEngaged("model:cloud-premium")} count={scoped2.ListEngaged().Count}");
+}
+
+(bool, string) TestScopedKillSwitchDoesNotChangeBehaviorWhenNoneSupplied()
+{
+    // The optional constructor parameter's whole point: a PolicyEngine
+    // built the old way (every existing caller, every other test in this
+    // suite) must behave identically to before this capability existed.
+    var (_, policy, _, _) = NewPolicyWithKillSwitch();
+    policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-ollama", ["complete"], RiskLevel.Low, "test");
+
+    var decision = policy.Evaluate(new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "model:local-ollama", Action = "complete", Risk = RiskLevel.Low });
+
+    var ok = decision.Allowed;
+    return (ok, ok ? "" : $"decision.Allowed={decision.Allowed} decision.Reason={decision.Reason}");
+}
+
 // ---- Migration rollback tests (capability 017) ----
 
 (bool, string) TestMigrationRollbackNominal()
@@ -1996,7 +2117,7 @@ static (SqliteDatabase Db, PolicyEngine Policy, KillSwitch KillSwitch, Emergency
         && !bundle.EmergencyFreezes.Single(f => f.Category == FreezeCategory.Remote).Frozen
         && bundle.AuditIntegrity.Intact
         && bundle.DatabaseIntegrity.Ok
-        && bundle.DatabaseSchemaVersion == 3; // grants + kill_switch + emergency_freeze migrations
+        && bundle.DatabaseSchemaVersion == 4; // grants + kill_switch + emergency_freeze + scoped_kill_switch migrations
 
     return (ok, ok ? "" :
         $"Policy={bundle.Policy} KillSwitch.Engaged={bundle.KillSwitch.Engaged} freezeCount={bundle.EmergencyFreezes.Count} " +
