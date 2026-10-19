@@ -195,6 +195,7 @@ var preferenceStore = new UserPreferenceStore(episodicStore);
 var configVersionStore = new ConfigVersionStore(episodicStore);
 var entityStore = new StructuredEntityStore(episodicStore);
 var personalCrmStore = new PersonalCrmStore(entityStore);
+var semanticTimelineService = new SemanticTimelineService(episodicStore);
 // Token-optimization audit finding B-8: constructed here, before the
 // router, specifically so it can be wired into ModelRouter itself —
 // previously this collector was only built much later (right before the
@@ -1385,6 +1386,21 @@ logger.Info(
     $"{dashboardSnapshot?.Audit.PolicyDeniedCount} denied decisions, {dashboardSnapshot?.Audit.ActionSuccessCount} succeeded / " +
     $"{dashboardSnapshot?.Audit.ActionFailureCount} failed receipts, integrityIntact={dashboardSnapshot?.Audit.IntegrityIntact}); " +
     $"model usage: {dashboardSnapshot?.ModelUsage.TotalEvents} completion(s) tracked, {dashboardSnapshot?.ModelUsage.TotalInputTokens} input token(s).",
+    dashboardCorrelationId);
+
+// Demo: capability 165, semantic timeline — one chronological view
+// across every heterogeneous source populated by the demos above
+// (episodic conversation memory, preferences, config versioning,
+// entities/CRM), each correctly classified and summarized from its own
+// scope/content rather than a second, duplicated event log.
+var timelineQuery = new TimelineQuery
+{
+    Scopes = ["demo-conversation", "preferences:demo-user:response_style", "config:demo.retry_policy", "entities:demo-project", "entities:demo-crm"]
+};
+var timelineEvents = semanticTimelineService.GetTimeline(ProcessRole.SessionAgent, timelineQuery, dashboardCorrelationId);
+logger.Info(
+    $"Semantic timeline demo -> {timelineEvents.Count} event(s) across {timelineEvents.Select(e => e.Kind).Distinct().Count()} kind(s), newest first: " +
+    string.Join("; ", timelineEvents.Take(3).Select(e => $"[{e.Kind}] {e.Summary}")),
     dashboardCorrelationId);
 
 logger.Info("Core running. Press Ctrl+C to stop.");
