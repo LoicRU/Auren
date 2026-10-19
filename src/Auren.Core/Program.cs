@@ -92,6 +92,12 @@ var emergencyFreeze = new EmergencyFreeze(policyDb, logger);
 // ScopedKillSwitch's own doc comment for why it's a third, narrower tier.
 var scopedKillSwitch = new ScopedKillSwitch(policyDb, logger);
 var policy = new PolicyEngine(policyDb, logger, killSwitch, emergencyFreeze, scopedKillSwitch);
+// Capability 227: attached after policy/auditLog exist (PluginRegistry
+// needs a PolicyEngine to gate its own management actions, so it can't
+// be a PolicyEngine constructor parameter — see PolicyEngine's own doc
+// comment on AttachPluginRegistry).
+var pluginRegistry = new PluginRegistry(policyDb, policy, auditLog, logger);
+policy.AttachPluginRegistry(pluginRegistry);
 
 // Bootstrap grants. In a real system these come from onboarding/config
 // (capability 031+), not source code — this is the equivalent of a
@@ -162,6 +168,8 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "windows:screen", ["capture_full
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:vision", ["ocr"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:accessibility", ["get_tree"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "dashboard:summary", ["view"], RiskLevel.Low, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "plugin_registry", ["register", "unregister", "enable", "disable", "list"], RiskLevel.Medium, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "plugin:demo-weather-widget", ["invoke"], RiskLevel.Medium, "system:bootstrap");
 
 // Capability 006/007: local secrets vault, wired in at Core startup. Real
 // provider API keys (LLM cloud, STT/TTS providers, etc.) will live here
@@ -803,6 +811,26 @@ logger.Info(
     $"an unrelated resource stayed allowed={unrelatedResourceStillAllowed.Allowed} (expected true); " +
     $"after resuming, routed to '{routedAfterResume.ProviderUsed}' (expected local-stub again).",
     scopedCorrelationId);
+
+// Demo: capability 227, plugin registry local — a grant on
+// "plugin:demo-weather-widget" alone is deliberately NOT enough to
+// invoke it; PolicyEngine itself also requires the plugin to actually be
+// registered and enabled, enforced centrally rather than left to each
+// future plugin-invoking caller to remember.
+var pluginCorrelationId = Guid.NewGuid().ToString("N");
+var invokeBeforeRegistration = policy.Evaluate(
+    new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:demo-weather-widget", Action = "invoke", Risk = RiskLevel.Medium }, pluginCorrelationId);
+pluginRegistry.Register(ProcessRole.SessionAgent, new PluginDescriptor { PluginId = "demo-weather-widget", Name = "Demo Weather Widget", Version = "1.0.0" }, pluginCorrelationId);
+var invokeAfterRegistration = policy.Evaluate(
+    new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:demo-weather-widget", Action = "invoke", Risk = RiskLevel.Medium }, pluginCorrelationId);
+pluginRegistry.SetEnabled(ProcessRole.SessionAgent, "demo-weather-widget", enabled: false, pluginCorrelationId);
+var invokeAfterDisable = policy.Evaluate(
+    new PolicyRequest { Subject = ProcessRole.SessionAgent, Resource = "plugin:demo-weather-widget", Action = "invoke", Risk = RiskLevel.Medium }, pluginCorrelationId);
+logger.Info(
+    $"Plugin registry demo -> before registration, invoking it was allowed={invokeBeforeRegistration.Allowed} (expected false, even with a grant already in place); " +
+    $"after Register, allowed={invokeAfterRegistration.Allowed} (expected true); after explicitly disabling it, allowed={invokeAfterDisable.Allowed} " +
+    $"(expected false again, reason={invokeAfterDisable.Reason}).",
+    pluginCorrelationId);
 
 // Demo: capacités 119-130, email/calendrier, en conditions réelles si
 // l'utilisateur a configuré l'app OAuth Google (voir docs/setup-manual.md).
