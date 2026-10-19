@@ -1,18 +1,18 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.31** · **Tests : 9/10 suites vertes, confirmé sur machine
+**Version : v3.32** · **Tests : 9/10 suites vertes, confirmé sur machine
 Windows réelle le 2026-10-19** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
-~92 / 326 (~28 %) + 119-130 (Google) confirmé en conditions 100% réelles
+~93 / 326 (~29 %) + 119-130 (Google) confirmé en conditions 100% réelles
 sur une vraie machine + 083-096, le groupe Windows natif complet (y compris 089
 volume par application, maintenant confirmé lui aussi, voir section
 dédiée) tous confirmés en conditions 100% réelles, à l'exception de
 093/094 (jamais déclenchés automatiquement par design) + 325/322
 (Platform Support Matrix, confirmée 16/16 sur Windows) + 248 (config
 versioning) + 171/172 (Storage Map + doublons) + 178 (Personal CRM) +
-185-188 (stats/dashboards) + 301/302 (kill switch plugin/modèle), plage
-140-326, voir sections dédiées**.
+185-188 (stats/dashboards) + 301/302 (kill switch plugin/modèle) + 165
+(timeline sémantique), plage 140-326, voir sections dédiées**.
 086-092, 095/096, et désormais **083-085 (capture d'écran, OCR, arbre
 d'accessibilité)** tous confirmés en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 — capture plein écran
 `1536x960`, capture fenêtre active `1199x616`, OCR réel (`lines=40`),
@@ -120,11 +120,12 @@ comme un fait durable du bac à sable.
    dédié) : ~100-110 des 187 capacités sont réalisables dans ce bac à
    sable. **325/322 (Platform Support Matrix), 248 (config versioning),
    171/172 (Storage Map + doublons), 178 (Personal CRM), 185-188
-   (stats/dashboards) et 301/302 (kill switch plugin/modèle) livrées**
-   (voir sections dédiées). Suite en cours, dans cet ordre : 165
-   (timeline sémantique), 227 (plugin registry local). Portée de chacune
-   déduite du seul libellé (manuel non présent dans ce dépôt) — documenté
-   explicitement comme tel dans chaque section README dédiée.
+   (stats/dashboards), 301/302 (kill switch plugin/modèle) et 165
+   (timeline sémantique) livrées** (voir sections dédiées). Suite en
+   cours : 227 (plugin registry local), dernière de la liste proposée le
+   2026-10-19. Portée de chacune déduite du seul libellé (manuel non
+   présent dans ce dépôt) — documenté explicitement comme tel dans
+   chaque section README dédiée.
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
 Voir `docs/audits/token-optimization-audit.md` (détail complet, par

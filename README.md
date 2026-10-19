@@ -1721,3 +1721,44 @@ pré-existant `Auren.Contracts.Tests`).
 
 ### Prochaine étape logique
 165 (timeline sémantique).
+
+## Mise à jour : 165 (timeline sémantique)
+
+**Portée déduite du seul libellé** (même réserve que les capacités
+précédentes de cette plage) : une liste chronologique unique à travers
+des sources hétérogènes — mémoire épisodique brute, préférences (072),
+config (248), entités/CRM (073/178) — étiquetée par type et filtrable
+par texte/date. "Sémantique" compris comme "chaque événement porte un
+type et un résumé lisible dérivé de son contenu", pas une recherche par
+embeddings (hors de portée ici, même limite honnête que 071/080).
+
+```
+src/Auren.Memory/SemanticTimelineService.cs   TimelineQuery/Event, la classe elle-même
+```
+
+**Aucune nouvelle table d'événements** : toutes ces sources vivent déjà
+dans `EpisodicMemoryStore` sous des scopes différents
+(`preferences:{user}:{key}`, `config:{key}`, `entities:{workspace}`, ou
+un scope "brut" comme `demo-conversation`) — le type d'un événement est
+dérivé du préfixe de son scope, son résumé de son contenu (le nom d'une
+entité plutôt que son JSON brut, la clé d'une préférence/config plutôt
+que son scope technique). Composé directement sur `episodic.Query`, donc
+hérite de son autorisation par scope sans ré-implémenter de policy gating
+: un scope sans grant contribue silencieusement zéro événement, jamais
+une exception.
+
+**Vérifié par exécution réelle dans ce bac à sable** : 4 nouveaux tests
+dans `Auren.Memory.Tests` (34/34 -> **38/38**) — classification/résumé
+corrects sur un mélange réel des 4 types, tri du plus récent au plus
+ancien + filtre `SinceUtc`, filtre texte + `MaxResults`, refus silencieux
+d'un scope sans grant. Câblé dans `Auren.Core/Program.cs` (aucun nouveau
+grant nécessaire — réutilise les grants déjà posés pour 072/248/073/178)
+avec un bloc de démo généré en dernier, après tous les autres, pour
+agréger une vraie activité plutôt qu'une poignée d'appels choisis —
+vérifié par exécution réelle : `10 event(s) across 4 kind(s)`, premiers
+événements affichés `[Episodic] ...`, `[Entity] Person: Alex Dupont`,
+`[Entity] Decision: Use React for the frontend`. `Auren.AcceptanceRunner`
+toujours 9/10 (même échec pré-existant `Auren.Contracts.Tests`).
+
+### Prochaine étape logique
+227 (plugin registry local).
