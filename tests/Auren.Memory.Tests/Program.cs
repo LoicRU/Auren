@@ -104,6 +104,22 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("personal CRM (178) refusal: logging an interaction against an unknown contact id is refused, zero external effect", passed, detail));
 }
 {
+    var (passed, detail) = TestTimelineNominalMixedSourcesClassifiedAndSummarized();
+    results.Add(("semantic timeline (165) nominal: episodic/preference/config/entity events are all classified and summarized correctly from one query", passed, detail));
+}
+{
+    var (passed, detail) = TestTimelineOrderedNewestFirstAndSinceFilter();
+    results.Add(("semantic timeline (165) ordering: events come back newest-first, and a SinceUtc filter correctly excludes older ones", passed, detail));
+}
+{
+    var (passed, detail) = TestTimelineTextFilterAndMaxResults();
+    results.Add(("semantic timeline (165) filters: TextContains keeps only matching events, MaxResults correctly caps the returned count", passed, detail));
+}
+{
+    var (passed, detail) = TestTimelinePermissionRefusalYieldsEmptyNotException();
+    results.Add(("semantic timeline (165) refusal: a scope with no grant contributes zero events silently, never an exception or an aborted query", passed, detail));
+}
+{
     var (passed, detail) = TestLifecycleConfirmSetsTimestamp();
     results.Add(("lifecycle confirm: confirming a memory sets its last-confirmed timestamp, without changing content or creating a version", passed, detail));
 }
@@ -803,6 +819,104 @@ static (ShortTermMemoryStore Store, EpisodicMemoryStore Episodic, SqliteDatabase
 
     var ok = !result.Success && result.Error == "contact_not_found" && contacts.Count == 0;
     return (ok, ok ? "" : $"result.Success={result.Success} result.Error={result.Error} contacts.Count={contacts.Count}");
+}
+
+// ---- SemanticTimelineService tests (capability 165) ----
+
+(bool, string) TestTimelineNominalMixedSourcesClassifiedAndSummarized()
+{
+    var (_, episodic, _, _, _) = NewStore(
+    [
+        (ProcessRole.Tools, "memory:timeline-conversation", ["write", "read"], RiskLevel.Medium),
+        (ProcessRole.Tools, "memory:preferences:tl-user:*", ["write", "read"], RiskLevel.Medium),
+        (ProcessRole.Tools, "memory:config:tl.setting", ["write", "read"], RiskLevel.Medium),
+        (ProcessRole.Tools, "memory:entities:tl-workspace", ["write", "read"], RiskLevel.Medium)
+    ]);
+    var prefs = new UserPreferenceStore(episodic);
+    var config = new ConfigVersionStore(episodic);
+    var entities = new StructuredEntityStore(episodic);
+    var timeline = new SemanticTimelineService(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    episodic.Record(ProcessRole.Tools, "timeline-conversation", "User asked about the project deadline.", "test", 0.9, MemorySensitivity.Low, DateTimeOffset.UtcNow, correlationId);
+    prefs.SetPreference(ProcessRole.Tools, "tl-user", "theme", "dark", explicitlyConfirmed: true, correlationId);
+    config.Set(ProcessRole.Tools, "tl.setting", "enabled", correlationId);
+    entities.RecordEntity(ProcessRole.Tools, "tl-workspace",
+        new EntityRecord { Type = EntityType.Person, Name = "Alex Dupont", Attributes = new Dictionary<string, string>(), RelatedEntityIds = [] },
+        0.9, "test", correlationId);
+
+    var query = new TimelineQuery { Scopes = ["timeline-conversation", "preferences:tl-user:theme", "config:tl.setting", "entities:tl-workspace"] };
+    var events = timeline.GetTimeline(ProcessRole.Tools, query, correlationId);
+
+    var episodicEvent = events.SingleOrDefault(e => e.Kind == TimelineEventKind.Episodic);
+    var preferenceEvent = events.SingleOrDefault(e => e.Kind == TimelineEventKind.Preference);
+    var configEvent = events.SingleOrDefault(e => e.Kind == TimelineEventKind.Config);
+    var entityEvent = events.SingleOrDefault(e => e.Kind == TimelineEventKind.Entity);
+
+    var ok = events.Count == 4
+        && episodicEvent?.Summary == "User asked about the project deadline."
+        && preferenceEvent?.Summary == "Preference 'theme' set to 'dark'"
+        && configEvent?.Summary == "Config 'tl.setting' set to 'enabled'"
+        && entityEvent?.Summary == "Person: Alex Dupont";
+
+    return (ok, ok ? "" :
+        $"events.Count={events.Count} episodic={episodicEvent?.Summary} preference={preferenceEvent?.Summary} " +
+        $"config={configEvent?.Summary} entity={entityEvent?.Summary}");
+}
+
+(bool, string) TestTimelineOrderedNewestFirstAndSinceFilter()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:timeline-ordering", ["write", "read"], RiskLevel.Medium)]);
+    var timeline = new SemanticTimelineService(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+    var now = DateTimeOffset.UtcNow;
+
+    episodic.Record(ProcessRole.Tools, "timeline-ordering", "oldest event", "test", 0.5, MemorySensitivity.Low, now - TimeSpan.FromDays(10), correlationId);
+    episodic.Record(ProcessRole.Tools, "timeline-ordering", "middle event", "test", 0.5, MemorySensitivity.Low, now - TimeSpan.FromDays(5), correlationId);
+    episodic.Record(ProcessRole.Tools, "timeline-ordering", "newest event", "test", 0.5, MemorySensitivity.Low, now, correlationId);
+
+    var all = timeline.GetTimeline(ProcessRole.Tools, new TimelineQuery { Scopes = ["timeline-ordering"] }, correlationId);
+    var sinceRecent = timeline.GetTimeline(ProcessRole.Tools, new TimelineQuery { Scopes = ["timeline-ordering"], SinceUtc = now - TimeSpan.FromDays(7) }, correlationId);
+
+    var ok = all.Count == 3 && all[0].Summary == "newest event" && all[1].Summary == "middle event" && all[2].Summary == "oldest event"
+        && sinceRecent.Count == 2 && sinceRecent.All(e => e.Summary != "oldest event");
+
+    return (ok, ok ? "" : $"all=[{string.Join(",", all.Select(e => e.Summary))}] sinceRecent=[{string.Join(",", sinceRecent.Select(e => e.Summary))}]");
+}
+
+(bool, string) TestTimelineTextFilterAndMaxResults()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:timeline-filter", ["write", "read"], RiskLevel.Medium)]);
+    var timeline = new SemanticTimelineService(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    episodic.Record(ProcessRole.Tools, "timeline-filter", "Discussed the Q3 roadmap", "test", 0.5, MemorySensitivity.Low, DateTimeOffset.UtcNow, correlationId);
+    episodic.Record(ProcessRole.Tools, "timeline-filter", "Unrelated lunch plans", "test", 0.5, MemorySensitivity.Low, DateTimeOffset.UtcNow, correlationId);
+
+    var filtered = timeline.GetTimeline(ProcessRole.Tools, new TimelineQuery { Scopes = ["timeline-filter"], TextContains = "roadmap" }, correlationId);
+    var limited = timeline.GetTimeline(ProcessRole.Tools, new TimelineQuery { Scopes = ["timeline-filter"], MaxResults = 1 }, correlationId);
+
+    var ok = filtered.Count == 1 && filtered[0].Summary.Contains("roadmap")
+        && limited.Count == 1;
+
+    return (ok, ok ? "" : $"filtered.Count={filtered.Count} limited.Count={limited.Count}");
+}
+
+(bool, string) TestTimelinePermissionRefusalYieldsEmptyNotException()
+{
+    var (_, episodic, _, _, _) = NewStore([(ProcessRole.Tools, "memory:timeline-allowed-scope", ["write", "read"], RiskLevel.Medium)]);
+    var timeline = new SemanticTimelineService(episodic);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    episodic.Record(ProcessRole.Tools, "timeline-allowed-scope", "visible event", "test", 0.5, MemorySensitivity.Low, DateTimeOffset.UtcNow, correlationId);
+
+    // "timeline-forbidden-scope" has no grant at all — composing across
+    // scopes must silently contribute zero events for it, not throw or
+    // abort the whole query.
+    var events = timeline.GetTimeline(ProcessRole.Tools, new TimelineQuery { Scopes = ["timeline-allowed-scope", "timeline-forbidden-scope"] }, correlationId);
+
+    var ok = events.Count == 1 && events[0].Summary == "visible event";
+    return (ok, ok ? "" : $"events.Count={events.Count} summaries=[{string.Join(",", events.Select(e => e.Summary))}]");
 }
 
 // ---- MemoryLifecycle tests (capabilities 074 confirmation gap + 076 pin/quarantine) ----
