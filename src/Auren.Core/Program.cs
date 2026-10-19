@@ -113,6 +113,7 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "memory:demo-conversation", ["wr
 policy.GrantPermanent(ProcessRole.SessionAgent, "memory:preferences:demo-user:*", ["write", "read"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "memory:config:demo.retry_policy", ["write", "read"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "memory:entities:demo-project", ["write", "read"], RiskLevel.Medium, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "memory:entities:demo-crm", ["write", "read"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-stub", ["complete"], RiskLevel.Low, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-fast", ["complete"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-premium", ["complete"], RiskLevel.Medium, "system:bootstrap");
@@ -188,6 +189,7 @@ var conflictResolver = new MemoryConflictResolver(memoryDb, policy, auditLog, me
 var preferenceStore = new UserPreferenceStore(episodicStore);
 var configVersionStore = new ConfigVersionStore(episodicStore);
 var entityStore = new StructuredEntityStore(episodicStore);
+var personalCrmStore = new PersonalCrmStore(entityStore);
 // Token-optimization audit finding B-8: constructed here, before the
 // router, specifically so it can be wired into ModelRouter itself —
 // previously this collector was only built much later (right before the
@@ -723,6 +725,24 @@ logger.Info(
     $"Structured entity demo -> decision '{demoDecision.MemoryId}' relates to {relatedToDecision.Count} entity/entities " +
     $"(expected 1, the project); after correcting its rationale, full history has {decisionHistory.Count} version(s) (expected 2).",
     entityCorrelationId);
+
+// Demo: capability 178, personal CRM — a thin layer over the same
+// StructuredEntityStore above (a contact is just an EntityType.Person),
+// adding the one real convenience a CRM needs: logging an interaction
+// updates last-contact without touching any other attribute, and a
+// stale contact can be found later via GetContactsDueForFollowUp.
+var crmCorrelationId = Guid.NewGuid().ToString("N");
+var demoContact = personalCrmStore.AddContact(ProcessRole.SessionAgent, "demo-crm", "Alex Dupont",
+    new Dictionary<string, string> { ["company"] = "Acme", ["role"] = "CTO" }, "user:explicit", crmCorrelationId);
+var contactBeforeInteraction = personalCrmStore.ListContacts(ProcessRole.SessionAgent, "demo-crm", crmCorrelationId).First(c => c.EntityId == demoContact.MemoryId);
+personalCrmStore.LogInteraction(ProcessRole.SessionAgent, "demo-crm", demoContact.MemoryId!, "Coffee chat about the Q3 roadmap", DateTimeOffset.UtcNow, "user:explicit", crmCorrelationId);
+var dueForFollowUp = personalCrmStore.GetContactsDueForFollowUp(ProcessRole.SessionAgent, "demo-crm", TimeSpan.FromDays(30), DateTimeOffset.UtcNow, crmCorrelationId);
+
+logger.Info(
+    $"Personal CRM demo -> contact '{demoContact.MemoryId}' added with last contact {(contactBeforeInteraction.LastContactUtc is null ? "never" : "already set")} " +
+    $"(expected never); after logging an interaction, due-for-follow-up (30-day threshold) finds {dueForFollowUp.Count} contact(s) " +
+    "(expected 0 — just contacted, not stale).",
+    crmCorrelationId);
 
 // Demo: capabilities 063-066, the model router. Route once by Quality
 // (which prefers the cloud provider — a real, unconfigured provider that
