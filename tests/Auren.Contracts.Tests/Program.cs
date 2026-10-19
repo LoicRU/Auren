@@ -370,6 +370,22 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("token analytics cache tracking (token-optimization audit B-5): real cache-read/cache-creation tokens aggregate separately from ordinary input/output tokens", passed, detail));
 }
 {
+    var (passed, detail) = TestDashboardNominalAggregatesRealActivity();
+    results.Add(("stats dashboard (185-188) nominal: model usage, audit activity (allowed/denied, success/failure), and integrity all reflect real recorded activity", passed, detail));
+}
+{
+    var (passed, detail) = TestDashboardReflectsFreezeStateButNotBlockedByIt();
+    results.Add(("stats dashboard (185-188) freeze: a frozen category is correctly reported, but freezing it doesn't block viewing the dashboard itself (not a network/remote/agent action)", passed, detail));
+}
+{
+    var (passed, detail) = TestDashboardDeniedWhenKillSwitchEngaged();
+    results.Add(("stats dashboard (185-188) kill switch: an engaged kill switch denies the dashboard too, no exception carved out for it", passed, detail));
+}
+{
+    var (passed, detail) = TestDashboardRefusesWithoutGrant();
+    results.Add(("stats dashboard (185-188) refusal: no grant on dashboard:summary returns null, no exception, no partial snapshot", passed, detail));
+}
+{
     var (passed, detail) = TestTokenCostCalculatorKnownInputAndOutput();
     results.Add(("token cost calculator (audit B-9/Pass 4): a configured input+output rate produces an exact, Known cost from real token counts", passed, detail));
 }
@@ -3079,6 +3095,106 @@ async Task<(bool, string)> TestOllamaProviderReportsUnreachableClearly()
         && summary.TotalInputTokens == 100; // cache tokens tracked separately, never folded into the ordinary input count
 
     return (ok, ok ? "" : $"summary={System.Text.Json.JsonSerializer.Serialize(summary)}");
+}
+
+// ---- StatsDashboardService tests (capacités 185-188) ----
+
+(bool, string) TestDashboardNominalAggregatesRealActivity()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var dir = NewTempDir();
+    var (_, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, dir);
+    policy.GrantPermanent(ProcessRole.Tools, "dashboard:summary", ["view"], RiskLevel.Low, "test");
+
+    var tokenAnalytics = new TokenAnalyticsCollector();
+    tokenAnalytics.Record(new TokenUsageEvent
+    {
+        TimestampUtc = DateTimeOffset.UtcNow, ProviderName = "cloud-premium", InputTokens = 100, OutputTokens = 50,
+        MeasurementKind = TokenMeasurementKind.Exact, CostUsd = 0.02, CostStatus = CostCalculationStatus.Known, AvoidedCostUsd = 0
+    });
+
+    // Real activity recorded before the snapshot: one allowed and one
+    // denied policy decision, one failed action receipt.
+    auditLog.AppendPolicyDecision("c1", ProcessRole.Tools, "file:/demo", "read", true, null);
+    auditLog.AppendPolicyDecision("c2", ProcessRole.Tools, "file:/secret", "read", false, "no_matching_grant");
+    auditLog.AppendActionReceipt("c3", ProcessRole.Tools, "file:/demo", "read", false, "disk_error");
+
+    var dashboard = new StatsDashboardService(tokenAnalytics, auditLog, killSwitch, freeze, policy);
+    var snapshot = dashboard.GetSnapshot(ProcessRole.Tools, "dash-1");
+
+    // The dashboard's own access check is itself one more policy decision
+    // — recorded via AppendPolicyDecision before the snapshot reads the
+    // log — so it legitimately counts itself: 3 decisions total (2 from
+    // the test's own setup + the dashboard's own "view" check, which is
+    // allowed here), not just the 2 the test explicitly injected.
+    var ok = snapshot is not null
+        && snapshot.ModelUsage.TotalEvents == 1
+        && snapshot.Audit.PolicyDecisionCount == 3 && snapshot.Audit.PolicyAllowedCount == 2 && snapshot.Audit.PolicyDeniedCount == 1
+        && snapshot.Audit.ActionReceiptCount == 1 && snapshot.Audit.ActionFailureCount == 1 && snapshot.Audit.ActionSuccessCount == 0
+        && snapshot.Audit.IntegrityIntact
+        && !snapshot.KillSwitch.Engaged
+        && snapshot.Freezes.Count == 3 && snapshot.Freezes.All(f => !f.Frozen);
+
+    return (ok, ok ? "" : $"snapshot={(snapshot is null ? "null" : System.Text.Json.JsonSerializer.Serialize(snapshot))}");
+}
+
+(bool, string) TestDashboardReflectsFreezeStateButNotBlockedByIt()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var dir = NewTempDir();
+    var (_, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, dir);
+    policy.GrantPermanent(ProcessRole.Tools, "dashboard:summary", ["view"], RiskLevel.Low, "test");
+
+    // The dashboard's own PolicyRequest carries no FreezeCategory — it's a
+    // local read of already-recorded state, not a network/remote/agent
+    // action — so freezing Network must NOT block viewing the dashboard,
+    // while the dashboard must still correctly report that Network is frozen.
+    freeze.Freeze(FreezeCategory.Network, ProcessRole.Core, "test freeze", "dash-setup");
+
+    var dashboard = new StatsDashboardService(new TokenAnalyticsCollector(), auditLog, killSwitch, freeze, policy);
+    var snapshot = dashboard.GetSnapshot(ProcessRole.Tools, "dash-2");
+
+    var networkFrozen = snapshot?.Freezes.FirstOrDefault(f => f.Category == FreezeCategory.Network);
+    var remoteFrozen = snapshot?.Freezes.FirstOrDefault(f => f.Category == FreezeCategory.Remote);
+
+    var ok = snapshot is not null && networkFrozen is { Frozen: true } && remoteFrozen is { Frozen: false };
+
+    return (ok, ok ? "" :
+        $"snapshot={(snapshot is null ? "null" : "present")} networkFrozen={networkFrozen?.Frozen} remoteFrozen={remoteFrozen?.Frozen}");
+}
+
+(bool, string) TestDashboardDeniedWhenKillSwitchEngaged()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var dir = NewTempDir();
+    var (_, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, dir);
+    policy.GrantPermanent(ProcessRole.Tools, "dashboard:summary", ["view"], RiskLevel.Low, "test");
+
+    // Capability 014's invariant is unconditional: "no grant, however
+    // permanent or broad, can override this" (PolicyEngine.Evaluate). The
+    // dashboard is not a special case — while the kill switch is engaged,
+    // even looking at the dashboard that would show it's engaged is
+    // refused, exactly like any other action.
+    killSwitch.Engage(ProcessRole.Core, "test engage", "dash-setup");
+
+    var dashboard = new StatsDashboardService(new TokenAnalyticsCollector(), auditLog, killSwitch, freeze, policy);
+    var snapshot = dashboard.GetSnapshot(ProcessRole.Tools, "dash-3");
+
+    var ok = snapshot is null;
+    return (ok, ok ? "" : "snapshot was not null despite the kill switch being engaged");
+}
+
+(bool, string) TestDashboardRefusesWithoutGrant()
+{
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var dir = NewTempDir();
+    var (_, policy, killSwitch, freeze, auditLog) = NewFullStack(logger, dir); // zero grants
+
+    var dashboard = new StatsDashboardService(new TokenAnalyticsCollector(), auditLog, killSwitch, freeze, policy);
+    var snapshot = dashboard.GetSnapshot(ProcessRole.Tools, "dash-3");
+
+    var ok = snapshot is null;
+    return (ok, ok ? "" : "snapshot was not null despite no grant");
 }
 
 // ---- TokenCostCalculator tests (token-optimization audit B-9, Pass 4) ----
