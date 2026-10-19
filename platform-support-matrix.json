@@ -1,29 +1,29 @@
 {
   "SchemaVersion": 1,
-  "GeneratedAtUtc": "2026-10-19T08:26:25.0073817+00:00",
+  "GeneratedAtUtc": "2026-10-19T08:54:01.0344115+00:00",
   "Adapter": "Windows (capacit\u00E9 309)",
-  "OperatingSystemDescription": "Ubuntu 26.04.1 LTS",
+  "OperatingSystemDescription": "Microsoft Windows 10.0.26300",
   "Entries": [
     {
       "CapabilityNumber": 83,
       "Name": "Capture d\u0027\u00E9cran contr\u00F4l\u00E9e",
       "Resource": "windows:screen",
-      "Supported": false,
-      "Reason": "platform_not_supported: screen capture needs GDI (BitBlt/PrintWindow)"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 84,
       "Name": "OCR (texte depuis pixels)",
       "Resource": "windows:vision",
-      "Supported": false,
-      "Reason": "platform_not_supported: OCR delegates to Windows.Media.Ocr via PowerShell"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 84,
       "Name": "Arbre d\u0027accessibilit\u00E9",
       "Resource": "windows:accessibility",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs UIAutomationClient via PowerShell"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 85,
@@ -36,8 +36,8 @@
       "CapabilityNumber": 86,
       "Name": "Fen\u00EAtre active",
       "Resource": "windows:window (get_active)",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs Win32 GetForegroundWindow"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 87,
@@ -50,36 +50,36 @@
       "CapabilityNumber": 87,
       "Name": "Focus d\u0027application",
       "Resource": "windows:window (focus)",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs Win32 SetForegroundWindow"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 88,
       "Name": "Gestion fen\u00EAtres et multi-\u00E9crans",
       "Resource": "windows:display",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs Win32 EnumWindows/EnumDisplayMonitors"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 89,
       "Name": "Volume (global et par application)",
       "Resource": "windows:volume",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs the Core Audio COM API"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 90,
       "Name": "Profils d\u0027alimentation",
       "Resource": "windows:power (profile)",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs powrprof.dll"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 91,
       "Name": "Lock/Sleep/Restart/Shutdown",
       "Resource": "windows:power (system)",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs Win32 LockWorkStation/ExitWindowsEx"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 92,
@@ -92,29 +92,29 @@
       "CapabilityNumber": 93,
       "Name": "Privilege Broker (UAC)",
       "Resource": "windows:privilege_broker",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs the Windows UAC broker"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 94,
       "Name": "Windows Hello",
       "Resource": "windows:hello",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs Windows.Security.Credentials.UI"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 95,
       "Name": "\u00C9tat Secure Desktop",
       "Resource": "windows:desktop",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs Win32 OpenInputDesktop"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     },
     {
       "CapabilityNumber": 96,
       "Name": "Multi-session",
       "Resource": "windows:session",
-      "Supported": false,
-      "Reason": "platform_not_supported: needs the Terminal Services API"
+      "Supported": true,
+      "Reason": "runs via real Win32/COM/WinRT on this machine"
     }
   ]
 }

@@ -1,6 +1,7 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.25** · **Tests : 9/10 suites vertes** (seul échec :
+**Version : v3.26** · **Tests : 9/10 suites vertes, confirmé sur machine
+Windows réelle le 2026-10-19** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
 ~87 / 326 (~27 %) + 119-130 (Google) confirmé en conditions 100% réelles
@@ -508,10 +509,44 @@ transcrite à la main dans ce fichier après chaque run de l'utilisateur.
 généré : `3/16 entries supported` sur ce Linux — exactement les trois
 entrées cross-platform attendues.
 
-**Reste à confirmer sur une vraie machine** : relancer
-`dotnet run --project tools/Auren.AcceptanceRunner` sur sa machine
-Windows et vérifier que la ligne `Platform support matrix` affiche
-`16/16 entries supported`.
+**Confirmé sur une vraie machine le 2026-10-19** : `16/16 entries supported` sur sa
+vraie machine Windows (`Microsoft Windows 10.0.26300`).
+
+### 5 bugs de portabilité réels trouvés en confirmant 325/322 sur Windows (2026-10-19)
+
+Tous dans les harnais de test (jamais dans le code produit), tous
+invisibles dans ce bac à sable Linux, tous revérifiés verts ici après
+correction avant d'être reconfirmés sur une vraie machine :
+
+1. **`Auren.Core.Tests`** : son propre helper `ChildExe()` (dupliqué de
+   celui de `src/Auren.Core/Program.cs`, jamais synchronisé) ne rajoutait
+   pas `.exe` sur Windows — `Process.Start` échouait avec "le fichier
+   spécifié n'est pas une application valide". Fix : même suffixe
+   conditionnel que l'original.
+2. **`Auren.Windows.Tests`** (3 échecs) : `/bin/sleep` en dur pour ouvrir/
+   terminer/fermer un process de test (087/092) — inexistant sur Windows.
+   Fix : `SleepCommand()` choisit `/bin/sleep` sur Linux, `PING.EXE -n
+   <N+1> 127.0.0.1` (vrai binaire System32, pas un alias cmd) sur
+   Windows.
+3. **`Auren.Memory.Tests`** : `TestObservabilityAndEncryptionAtRest` lisait
+   `memory.db` en brut via `File.ReadAllText` pendant que la connexion
+   SQLite du test le tenait encore ouvert — verrouillage obligatoire sur
+   Windows (`IOException: being used by another process`), jamais vu sur
+   Linux (verrous consultatifs). Fix : `db.Dispose()` avant la lecture
+   brute.
+4. **`Auren.DevTools.Tests`** : même famille que le bug 2,
+   `TestDevCommandRunnerHandlesRealTimeout` lançait `"sleep"` en dur.
+   Même fix `PING.EXE`/`sleep`.
+5. **`Auren.Onboarding.Tests`** : `StartServer` redirigeait stdout/stderr
+   du process serveur Kestrel sans jamais les lire — exactement la même
+   classe de deadlock de pipe déjà trouvée et corrigée pour l'interop
+   PowerShell (OCR/Hello, voir plus bas) : le tampon OS (bien plus petit
+   sur Windows que sur Linux) se remplit après quelques logs de requête,
+   le serveur bloque en écrivant une ligne de log en plein milieu d'une
+   requête, jamais de réponse, timeout HttpClient à 100s. Fix : ne plus
+   rediriger ces flux (rien ne les lisait de toute façon).
+
+Revérifiés 9/9 suites vertes (hors `Contracts.Tests`, pré-existant) sur une vraie machine le 2026-10-19 après correction.
 
 ## Email/calendrier — scaffolding OAuth (2026-10-13, nouveau projet `Auren.EmailCalendar`)
 
@@ -610,11 +645,8 @@ que le CSS corrigé est bien servi — pas de test automatisé navigateur
 possible ici (hors de portée du bac à sable, voir plus haut).
 
 ## À faire côté utilisateur
-- **325/322 (Platform Support Matrix)** : relancer
-  `dotnet run --project tools/Auren.AcceptanceRunner` sur la machine
-  Windows — la ligne `Platform support matrix` devrait afficher
-  `16/16 entries supported` (voir section dédiée plus haut).
-- Remplacer le repo par le dernier zip, puis commit/push
+- **325/322 (Platform Support Matrix)** : confirmé en conditions 100%
+  réelles le 2026-10-19 (`16/16 entries supported`). Rien à refaire.
 - (Optionnel) définir `ANTHROPIC_API_KEY` pour activer les paliers cloud
 - (Optionnel) configurer de vrais tarifs Anthropic datés et sourcés dans
   `ModelProviderProfile.Pricing` pour que `CostUsd` cesse d'être `Unknown`
