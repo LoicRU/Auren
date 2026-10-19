@@ -1662,3 +1662,62 @@ exécution réelle : `280 audit entries (149 allowed / 5 denied decisions,
 
 ### Prochaine étape logique
 301/302 (kill switch plugin/modèle).
+
+## Mise à jour : 301/302 (kill switch plugin/modèle)
+
+**Portée déduite du seul libellé** (même réserve que les capacités
+précédentes de cette plage) : le Kill Switch global (014) arrête tout,
+sans exception — exactement ce qu'il faut en urgence générale, mais trop
+large pour désactiver un modèle ou un plugin précis sans couper le reste
+d'un système qui tourne par ailleurs normalement. 301/302 a été compris
+comme ce palier intermédiaire : un interrupteur nommé par clé libre
+(`model:local-ollama`, `plugin:x`), ni global ni limité aux trois
+catégories larges de 015.
+
+```
+src/Auren.Contracts/ScopedKillSwitch.cs   la classe elle-même
+```
+
+**Troisième palier dans `PolicyEngine.Evaluate`**, inséré après le gel
+par catégorie (015) et avant toute recherche de grant — même principe
+que le Kill Switch global ("aucun grant ne peut passer outre"), juste
+restreint aux ressources qui correspondent à une clé engagée, au lieu de
+tout bloquer. Le matching est borné par `:` (`model:local-ollama` bloque
+`model:local-ollama` et `model:local-ollama:detail`, jamais
+`model:local-ollama-v2`) — vérifié explicitement par un test dédié, le
+risque concret d'un simple `StartsWith` textuel plutôt qu'une
+préoccupation théorique.
+
+**Changement d'API délibérément non cassant** : le constructeur de
+`PolicyEngine` gagne un cinquième paramètre optionnel
+(`ScopedKillSwitch? scopedKillSwitch = null`) plutôt que de changer la
+signature existante — chaque appelant déjà existant (tous les projets de
+test, `Auren.Core/Program.cs` avant ce changement) continue de
+fonctionner à l'identique sans rien changer, vérifié par un test dédié
+(`TestScopedKillSwitchDoesNotChangeBehaviorWhenNoneSupplied`) et par
+`dotnet build Auren.sln` qui reste à 0 warning/0 erreur sans toucher un
+seul autre fichier de test.
+
+**Vérifié par exécution réelle dans ce bac à sable** : 5 nouveaux tests
+dans `Auren.Contracts.Tests` (vérifiés 115/115 verts en isolant
+temporairement le test Ollama pré-existant, restauré à l'identique après
+— `git diff` vérifié vide) : nominal (bloque uniquement son propre
+modèle), frontière de nom (pas de faux-positif sur un préfixe textuel),
+reprise (resume restaure l'opération normale), persistance après
+redémarrage, et non-régression pour tout appelant qui n'en fournit pas.
+Au passage, un test préexistant du diagnostic bundle attendait
+`DatabaseSchemaVersion == 3` — mis à jour à `4` (la nouvelle migration
+`scoped_kill_switch` s'ajoute dans `CoreMigrations.All`, donc toute
+nouvelle base `policy.db` a maintenant 4 migrations, pas 3 ; une vraie
+conséquence du changement, pas une régression masquée). Câblé dans
+`Auren.Core/Program.cs` avec un bloc de démo qui désactive
+spécifiquement `model:local-stub` (le seul provider qui réussit de façon
+fiable dans ce bac à sable) — vérifié par exécution réelle :
+`routing success=False error=all_providers_failed` pendant que c'est
+engagé, une ressource sans rapport reste autorisée
+(`allowed=True`), puis après `Resume`, routage à nouveau réussi vers
+`local-stub`. `Auren.AcceptanceRunner` toujours 9/10 (même échec
+pré-existant `Auren.Contracts.Tests`).
+
+### Prochaine étape logique
+165 (timeline sémantique).
