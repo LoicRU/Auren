@@ -17,7 +17,7 @@ using Auren.Contracts.Context;
 var solutionRoot = FindSolutionRoot(AppContext.BaseDirectory);
 
 string ChildExe(string projectName) =>
-    Path.Combine(solutionRoot, "src", projectName, "bin", "Debug", "net8.0", projectName);
+    Path.Combine(solutionRoot, "src", projectName, "bin", "Debug", "net8.0", projectName + (OperatingSystem.IsWindows() ? ".exe" : ""));
 
 var results = new List<(string Name, bool Passed, string Detail)>();
 
