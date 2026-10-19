@@ -117,7 +117,7 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-stub", ["complete"]
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-fast", ["complete"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:cloud-premium", ["complete"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "model:local-ollama", ["complete"], RiskLevel.Low, "system:bootstrap");
-policy.GrantPermanent(ProcessRole.SessionAgent, "file:*", ["read", "write", "delete", "restore", "search"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "file:*", ["read", "write", "delete", "restore", "search", "map"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "repo:*", ["inspect", "git_status", "git_diff", "git_log", "git_branch"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "command:git", ["run"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "command:dotnet", ["run"], RiskLevel.Medium, "system:bootstrap");
@@ -297,6 +297,7 @@ var fileVersionsDir = Path.Combine(baseDir, "file-versions");
 var fileTrashDir = Path.Combine(baseDir, "file-trash");
 var fileGateway = new FileGateway(fileScopePolicy, filesDb, policy, auditLog, logger, fileVersionsDir, fileTrashDir);
 var fileSearchService = new FileSearchService(fileScopePolicy, policy, auditLog, logger);
+var storageMapService = new StorageMapService(fileScopePolicy, policy, auditLog, logger);
 var diskQuotaManager = new DiskQuotaManager(fileVersionsDir, fileTrashDir, filesDb, logger, quotaBytes: Math.Min(recommendedConfig.DiskQuotaBytes, 500 * 1024 * 1024));
 
 // Capabilities 111/112/113: dev tools. Reuse the exact same file scope
@@ -1034,6 +1035,18 @@ var nameSearchResults = fileSearchService.Search(ProcessRole.SessionAgent, new F
 var contentSearchResults = fileSearchService.Search(ProcessRole.SessionAgent, new FileSearchQuery { RootPath = filesWorkspaceDir, ContentContains = "18%" }, filesCorrelationId);
 logger.Info(
     $"File search demo -> name pattern 'report' found {nameSearchResults.Count} file(s) (expected 2); content search '18%' found {contentSearchResults.Count} file(s) (expected 1, the Q2 report).",
+    filesCorrelationId);
+
+// Demo: capacités 171/172, storage map + doublons — a duplicate of one
+// of the two report files above (identical content, different name)
+// alongside the already-written files, so the map's folder/extension
+// totals and duplicate detection both have real, verifiable data to run
+// against, not an empty workspace.
+File.WriteAllText(Path.Combine(filesWorkspaceDir, "report-q1-copy.txt"), "Revenue grew 12% this quarter.");
+var storageMapReport = storageMapService.BuildMap(ProcessRole.SessionAgent, new StorageMapQuery { RootPath = filesWorkspaceDir }, filesCorrelationId);
+logger.Info(
+    $"Storage map demo -> {storageMapReport?.TotalFileCount} file(s) totaling {storageMapReport?.TotalBytes} byte(s) across {storageMapReport?.ByExtension.Count} extension(s); " +
+    $"{storageMapReport?.Duplicates.Count} duplicate group(s) found (expected >= 1, report-q1.txt/report-q1-copy.txt), {storageMapReport?.DuplicateWastedBytes} wasted byte(s).",
     filesCorrelationId);
 
 // Demo: capability 103, disk quota — a deliberately tiny quota (pointed
