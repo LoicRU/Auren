@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Auren.Contracts;
 using Auren.Contracts.Context;
 using Auren.Contracts.Diagnostics;
@@ -103,7 +104,12 @@ policy.AttachPluginRegistry(pluginRegistry);
 // (capability 031+), not source code — this is the equivalent of a
 // factory-default policy so the skeleton is usable out of the box.
 policy.GrantPermanent(ProcessRole.SessionAgent, "process:SessionAgent", ["ping"], RiskLevel.Low, "system:bootstrap");
-policy.GrantPermanent(ProcessRole.Audio, "process:Audio", ["ping"], RiskLevel.Low, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.Audio, "process:Audio", ["ping", "transcribe", "synthesize"], RiskLevel.Medium, "system:bootstrap");
+// Capacités 034-051 (voix/audio) : même principe que tool:system_ping —
+// autorise QUI peut invoquer la transcription/synthèse, distinct de
+// (et vérifié avant) si le process Audio peut exécuter l'action.
+policy.GrantPermanent(ProcessRole.SessionAgent, "tool:stt_transcribe", ["invoke"], RiskLevel.Medium, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "tool:tts_synthesize", ["invoke"], RiskLevel.Medium, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.Tools, "process:Tools", ["ping", "crash"], RiskLevel.Low, "system:bootstrap");
 // Capability 067: authorizes WHO may invoke a given tool, distinct from
 // (and checked before) whether the tool's target role can perform the
@@ -542,6 +548,38 @@ toolRegistry.Register(new ToolDefinition
         ["label"] = new ArgumentSchema { Type = ArgumentType.String, Required = true, MinLength = 1, MaxLength = 200 },
     }
 });
+// Capacités 034-051, voix/audio (2026-10-19) : whisper.cpp (STT) + Piper
+// (TTS), deux process locaux réels dispatchés vers Auren.Audio par la
+// même IPC que system_ping — aucun SDK, aucun appel réseau à l'exécution
+// (voir docs/setup-manual.md section 2). Chemins vers les binaires/
+// modèles résolus par Auren.Audio lui-même (VendorPaths) ; dégradation
+// honnête en *_not_configured s'ils sont absents, jamais une exception.
+toolRegistry.Register(new ToolDefinition
+{
+    Name = "stt_transcribe",
+    Description = "Transcribes a local WAV file to text using whisper.cpp",
+    TargetRole = ProcessRole.Audio,
+    Action = "transcribe",
+    Risk = RiskLevel.Medium,
+    Parameters = new Dictionary<string, ArgumentSchema>
+    {
+        ["audioPath"] = new ArgumentSchema { Type = ArgumentType.String, Required = true, MinLength = 1, MaxLength = 1000 },
+        ["language"] = new ArgumentSchema { Type = ArgumentType.String, Required = false, MinLength = 2, MaxLength = 10 },
+    }
+});
+toolRegistry.Register(new ToolDefinition
+{
+    Name = "tts_synthesize",
+    Description = "Synthesizes text to a local WAV file using Piper",
+    TargetRole = ProcessRole.Audio,
+    Action = "synthesize",
+    Risk = RiskLevel.Medium,
+    Parameters = new Dictionary<string, ArgumentSchema>
+    {
+        ["text"] = new ArgumentSchema { Type = ArgumentType.String, Required = true, MinLength = 1, MaxLength = 2000 },
+        ["outputPath"] = new ArgumentSchema { Type = ArgumentType.String, Required = true, MinLength = 1, MaxLength = 1000 },
+    }
+});
 var toolCaller = new ToolCaller(toolRegistry, supervisor, policy, auditLog, logger);
 var toolCorrelationId = Guid.NewGuid().ToString("N");
 
@@ -549,6 +587,30 @@ var validToolCall = await toolCaller.CallAsync("system_ping", """{"label":"routi
 var invalidToolCall = await toolCaller.CallAsync("system_ping", "{}", ProcessRole.Tools, cts.Token, toolCorrelationId);
 logger.Info(
     $"Tool calling demo -> valid call: success={validToolCall.Success} result={validToolCall.ResultJson}; invalid call: success={invalidToolCall.Success} error={invalidToolCall.Error} (expected true/pong then false/invalid_arguments).",
+    toolCorrelationId);
+
+// Demo: capacités 034-051, voix/audio — synthèse puis transcription d'un
+// vrai aller-retour texte -> parole -> texte, à travers la même pile
+// IPC/Policy Engine que system_ping ci-dessus, pas un appel direct aux
+// moteurs. Honnête si whisper.cpp/Piper ne sont pas configurés sur cette
+// machine (*_not_configured), jamais une exception.
+var audioOutputPath = Path.Combine(baseDir, "audio-demo", "welcome.wav");
+var synthesizeCall = await toolCaller.CallAsync(
+    "tts_synthesize", JsonSerializer.Serialize(new { text = "Bonjour, je suis AUREN.", outputPath = audioOutputPath }),
+    ProcessRole.SessionAgent, cts.Token, toolCorrelationId);
+
+CommandResultPayload transcribeCall = new() { Success = false, Error = "skipped: synthesis did not succeed" };
+if (synthesizeCall.Success)
+{
+    transcribeCall = await toolCaller.CallAsync(
+        "stt_transcribe", JsonSerializer.Serialize(new { audioPath = audioOutputPath, language = "fr" }),
+        ProcessRole.SessionAgent, cts.Token, toolCorrelationId);
+}
+
+logger.Info(
+    $"Voice demo -> synthesize: success={synthesizeCall.Success} result={synthesizeCall.ResultJson} error={synthesizeCall.Error}; " +
+    $"transcribe: success={transcribeCall.Success} result={transcribeCall.ResultJson} error={transcribeCall.Error} " +
+    "(expected both true with whisper.cpp/Piper configured under vendor/, otherwise both *_not_configured — never an exception either way).",
     toolCorrelationId);
 
 // A simulated fetched web page containing a classic injection attempt.
