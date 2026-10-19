@@ -20,6 +20,7 @@ public static class CoreMigrations
         KillSwitch.KillSwitchTableMigration,
         EmergencyFreeze.FreezeTableMigration,
         ScopedKillSwitch.ScopedKillSwitchTableMigration,
+        PluginRegistry.PluginRegistryTableMigration,
     ];
 
     public static int ApplyAll(SqliteDatabase db, StructuredLogger logger) =>

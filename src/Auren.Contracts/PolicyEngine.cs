@@ -53,7 +53,16 @@ public sealed class PolicyEngine
     private readonly KillSwitch _killSwitch;
     private readonly EmergencyFreeze _emergencyFreeze;
     private readonly ScopedKillSwitch? _scopedKillSwitch;
+    private PluginRegistry? _pluginRegistry;
     private readonly object _lock = new();
+
+    /// <summary>Capability 227: attached after construction rather than
+    /// taken as a constructor parameter, because PluginRegistry itself
+    /// needs a PolicyEngine to gate its own register/enable/disable
+    /// actions — a constructor parameter would make the two classes
+    /// construct each other. Same "optional, no behavior change if never
+    /// called" guarantee as the ScopedKillSwitch parameter below.</summary>
+    public void AttachPluginRegistry(PluginRegistry pluginRegistry) => _pluginRegistry = pluginRegistry;
 
     /// <summary><paramref name="scopedKillSwitch"/> (capacités 301/302) is
     /// optional and defaults to none, so every existing caller that
@@ -196,6 +205,22 @@ public sealed class PolicyEngine
                     $"Policy denied: {request.Subject} action='{request.Action}' on '{request.Resource}' — scoped kill switch '{blockingScope}' is engaged.",
                     correlationId);
                 return PolicyDecision.Deny($"scoped_kill_switch_engaged:{blockingScope}");
+            }
+
+            // Capability 227: a plugin resource ("plugin:{id}") is only
+            // ever invocable if it's actually registered and enabled —
+            // checked here so this is a property of the policy engine
+            // itself, not something every future plugin-invoking caller
+            // has to remember to check separately. The registry's own
+            // management resource ("plugin_registry") never matches this
+            // prefix, so managing the registry is unaffected.
+            if (_pluginRegistry is not null && request.Resource.StartsWith("plugin:", StringComparison.Ordinal)
+                && !_pluginRegistry.IsRegisteredAndEnabled(request.Resource["plugin:".Length..]))
+            {
+                _logger.Warn(
+                    $"Policy denied: {request.Subject} action='{request.Action}' on '{request.Resource}' — plugin not registered or disabled.",
+                    correlationId);
+                return PolicyDecision.Deny("plugin_not_registered_or_disabled");
             }
 
             var now = DateTimeOffset.UtcNow;
