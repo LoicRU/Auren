@@ -77,6 +77,18 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("search refusal + resilience: a root outside scope returns nothing, and an oversized/binary file never crashes the search", passed, detail));
 }
 {
+    var (passed, detail) = TestStorageMapNominalFolderAndExtensionBreakdown();
+    results.Add(("storage map (171) nominal: per-folder and per-extension totals correctly reflect real files on disk", passed, detail));
+}
+{
+    var (passed, detail) = TestStorageMapDetectsDuplicatesByContentNotSize();
+    results.Add(("storage map duplicates (172): only identical-content files are grouped — same size with different content is never a false positive", passed, detail));
+}
+{
+    var (passed, detail) = TestStorageMapRefusesOutsideScope();
+    results.Add(("storage map refusal: a root outside scope (or without a policy grant) returns null, no exception, no partial report", passed, detail));
+}
+{
     var (passed, detail) = TestQuotaNominalTracksUsage();
     results.Add(("quota nominal: usage across versions and trash is tracked accurately against the configured limit", passed, detail));
 }
@@ -509,6 +521,99 @@ static (FileSearchService Search, string Root) NewSearchService(
         && resultsWithBigFilePresent.Count == 1 && resultsWithBigFilePresent[0].Path.Contains("small");
 
     return (ok, ok ? "" : $"outsideResults.Count={outsideResults.Count} resultsWithBigFilePresent.Count={resultsWithBigFilePresent.Count}");
+}
+
+// ---- StorageMapService tests (capabilités 171/172) ----
+
+static (StorageMapService Map, string Root) NewStorageMapService(
+    Func<string, IEnumerable<(ProcessRole Subject, string ResourcePattern, string[] Actions, RiskLevel MaxRisk)>> grantsFactory)
+{
+    var stateDir = NewTempDir();
+    var root = Path.Combine(stateDir, "workspace");
+    Directory.CreateDirectory(root);
+
+    var scopePolicy = new FileScopePolicy([root], []);
+    var logger = new StructuredLogger(ProcessRole.Core);
+    var policyDb = new SqliteDatabase(Path.Combine(stateDir, "policy.db"));
+    CoreMigrations.ApplyAll(policyDb, logger);
+    var killSwitch = new KillSwitch(policyDb, logger);
+    var freeze = new EmergencyFreeze(policyDb, logger);
+    var policy = new PolicyEngine(policyDb, logger, killSwitch, freeze);
+    foreach (var g in grantsFactory(root))
+        policy.GrantPermanent(g.Subject, g.ResourcePattern, g.Actions, g.MaxRisk, "test");
+    var auditLog = new AuditLog(Path.Combine(stateDir, "audit.jsonl"), logger);
+
+    return (new StorageMapService(scopePolicy, policy, auditLog, logger), root);
+}
+
+(bool, string) TestStorageMapNominalFolderAndExtensionBreakdown()
+{
+    var (map, root) = NewStorageMapService(r => [(ProcessRole.Tools, $"file:{r}*", ["map"], RiskLevel.Medium)]);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    Directory.CreateDirectory(Path.Combine(root, "photos"));
+    Directory.CreateDirectory(Path.Combine(root, "docs"));
+    File.WriteAllBytes(Path.Combine(root, "photos", "a.jpg"), new byte[1000]);
+    File.WriteAllBytes(Path.Combine(root, "photos", "b.jpg"), new byte[2000]);
+    File.WriteAllBytes(Path.Combine(root, "docs", "report.txt"), new byte[500]);
+
+    var report = map.BuildMap(ProcessRole.Tools, new StorageMapQuery { RootPath = root }, correlationId);
+
+    var photosUsage = report?.ByFolder.FirstOrDefault(f => f.RelativeFolder == "photos");
+    var docsUsage = report?.ByFolder.FirstOrDefault(f => f.RelativeFolder == "docs");
+    var jpgUsage = report?.ByExtension.FirstOrDefault(e => e.Extension == ".jpg");
+
+    var ok = report is not null && report.TotalFileCount == 3 && report.TotalBytes == 3500
+        && photosUsage is { TotalBytes: 3000, FileCount: 2 }
+        && docsUsage is { TotalBytes: 500, FileCount: 1 }
+        && jpgUsage is { TotalBytes: 3000, FileCount: 2 };
+
+    return (ok, ok ? "" :
+        $"report={(report is null ? "null" : "present")} totalFiles={report?.TotalFileCount} totalBytes={report?.TotalBytes} " +
+        $"photos={photosUsage} docs={docsUsage} jpg={jpgUsage}");
+}
+
+(bool, string) TestStorageMapDetectsDuplicatesByContentNotSize()
+{
+    var (map, root) = NewStorageMapService(r => [(ProcessRole.Tools, $"file:{r}*", ["map"], RiskLevel.Medium)]);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    // Two real duplicates (identical content).
+    File.WriteAllText(Path.Combine(root, "copy1.txt"), "exact same content");
+    File.WriteAllText(Path.Combine(root, "copy2.txt"), "exact same content");
+    // Same size (19 bytes) as the pair above, but different content —
+    // must NOT be reported as part of that duplicate group.
+    File.WriteAllText(Path.Combine(root, "decoy.txt"), "totally different!!");
+    // A unique file with no size collision at all.
+    File.WriteAllText(Path.Combine(root, "unique.txt"), "nothing else like this");
+
+    var report = map.BuildMap(ProcessRole.Tools, new StorageMapQuery { RootPath = root }, correlationId);
+    var group = report?.Duplicates.SingleOrDefault();
+
+    var ok = report is not null && report.Duplicates.Count == 1
+        && group!.Paths.Count == 2
+        && group.Paths.Any(p => p.Contains("copy1")) && group.Paths.Any(p => p.Contains("copy2"))
+        && !group.Paths.Any(p => p.Contains("decoy"))
+        && group.WastedBytes == group.SizeBytes;
+
+    return (ok, ok ? "" :
+        $"duplicateGroups={report?.Duplicates.Count} groupPaths=[{string.Join(",", group?.Paths ?? [])}]");
+}
+
+(bool, string) TestStorageMapRefusesOutsideScope()
+{
+    var (map, root) = NewStorageMapService(_ => [(ProcessRole.Tools, "file:*", ["map"], RiskLevel.Medium)]);
+    var correlationId = Guid.NewGuid().ToString("N");
+
+    var outside = NewTempDir(); // genuinely outside this service's own scope policy root
+    var outsideReport = map.BuildMap(ProcessRole.Tools, new StorageMapQuery { RootPath = outside }, correlationId);
+
+    var (noGrantMap, noGrantRoot) = NewStorageMapService(_ => []); // zero grants at all
+    File.WriteAllText(Path.Combine(noGrantRoot, "file.txt"), "content");
+    var deniedReport = noGrantMap.BuildMap(ProcessRole.Tools, new StorageMapQuery { RootPath = noGrantRoot }, correlationId);
+
+    var ok = outsideReport is null && deniedReport is null;
+    return (ok, ok ? "" : $"outsideReport={(outsideReport is null ? "null" : "present")} deniedReport={(deniedReport is null ? "null" : "present")}");
 }
 
 // ---- DiskQuotaManager tests (capability 103) ----
