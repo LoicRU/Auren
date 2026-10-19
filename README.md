@@ -1406,3 +1406,63 @@ avec ce travail.
 ### Prochaine étape logique
 **134** si le manuel en précise le contenu, sinon la suite indiquée par
 `STATUS.md` : Email/calendrier (119-130, nécessite une app OAuth côté utilisateur), puis Windows natif (083-096, à tester en PowerShell).
+
+## Mise à jour : 325 + 322 (Cross-platform Acceptance Harness + Platform Support Matrix)
+
+Première capacité du manuel 140-326 (nouveau fichier fourni par l'utilisateur,
+`manuel_140-326/`, hors de ce dépôt — voir `STATUS.md`). Choisie en
+premier parce qu'elle formalise un pattern qui existait déjà de façon
+informelle : `Auren.AcceptanceRunner` (030) tourne déjà, telle quelle,
+sur ce bac à sable Linux et sur une vraie machine Windows, et chaque
+capacité 083-096 dégrade déjà honnêtement en `platform_not_supported`
+hors Windows — mais le résultat "quelle capacité marche sur quel OS"
+n'existait que sous forme de prose transcrite à la main dans `STATUS.md`
+après chaque run de l'utilisateur. 325 rend ça reproductible et machine-généré.
+
+```
+src/Auren.Contracts/Platform/PlatformSupportModels.cs   modèle générique (PlatformCapabilityStatus, PlatformSupportMatrixReport)
+src/Auren.Windows/PlatformSupportMatrixBuilder.cs       registre déclaratif de l'adapter Windows (309) + builder pur
+tools/Auren.AcceptanceRunner/Program.cs                 écrit platform-support-matrix.json à chaque run, à côté d'acceptance-report.json
+```
+
+**Le registre n'est pas une simple répétition de `IsWindowsPlatform`
+x16** : en relisant `WindowsNativeGateway` ligne par ligne (pas en
+devinant depuis les noms de méthode), trois entrées se sont révélées
+authentiquement cross-platform et donc marquées `Supported=true` même
+hors Windows — 087 ouverture/fermeture d'application
+(`System.Diagnostics.Process.Start`/`CloseMainWindow`), 092 inspection/
+arrêt de processus (même raison), et 085 redaction des zones privées
+(calcul pur sur un buffer de pixels déjà en mémoire, `ScreenPrivacyGuard`
+— n'a jamais eu besoin de Windows, contrairement à la capture qui
+l'alimente). Les 13 autres entrées (083/084×2/086/087-focus/088-091/
+093-096) restent honnêtement `Supported=false` hors Windows, avec la
+vraie raison Win32/COM/WinRT qui les bloque.
+
+`PlatformSupportMatrixReport` suit la même convention que
+`ContextBudgetBuilder` (079/081) : `SchemaVersion` explicite,
+déterministe (même registre + même OS → mêmes `Entries`, à
+`GeneratedAtUtc` près — vérifié par un test dédié). Aucun adapter
+macOS/Linux/Android/iOS (310-313 du manuel) n'existe dans ce dépôt, donc
+le registre ne couvre que l'adapter Windows (309) — pas de fausse entrée
+pour un adapter qui n'a pas été écrit.
+
+**Vérifié par exécution réelle dans ce bac à sable** : build à 0
+warning/0 erreur, `Auren.Windows.Tests` passe de 40/40 à **44/44** (4
+nouveaux tests : couverture complète des 14 numéros de capacité,
+reproductibilité, tout `Supported` quand `isWindowsOverride=true`, et la
+correspondance exacte 3-supportées/13-dégradées avec le vrai comportement
+de `WindowsNativeGateway` quand `isWindowsOverride=false`).
+`Auren.AcceptanceRunner` passe toujours 9/10 suites (même échec
+pré-existant `Auren.Contracts.Tests` documenté dans `CLAUDE.md`, testé en
+isolation en commentant temporairement son seul appel puis restauré à
+l'identique — `git diff` vérifié vide après coup) et écrit
+`platform-support-matrix.json` : `3/16 entries supported` sur ce Linux,
+exactement les trois entrées cross-platform attendues. Reste à confirmer
+sur une vraie machine Windows : la même commande devrait afficher
+`16/16 entries supported`.
+
+### Prochaine étape logique
+Continuer la liste triée des capacités 140-326 : 248 (config versioning),
+171/172 (Storage Map + doublons), 178 (Personal CRM), 185-188 (stats/
+dashboards), dans cet ordre de proximité avec l'existant (voir
+`STATUS.md`).

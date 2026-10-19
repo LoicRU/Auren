@@ -1,14 +1,15 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.23** · **Tests : 9/10 suites vertes** (seul échec :
+**Version : v3.25** · **Tests : 9/10 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
-~86 / 326 (~26 %) + 119-130 (Google) confirmé en conditions 100% réelles
+~87 / 326 (~27 %) + 119-130 (Google) confirmé en conditions 100% réelles
 sur une vraie machine + 083-096, le groupe Windows natif complet (y compris 089
-volume par application, voir section dédiée) et confirmé en conditions
-100% réelles, à l'exception de 093/094 (jamais déclenchés automatiquement
-par design) et du volume par application (089, codé/testé le
-2026-10-16, pas encore confirmé sur une vraie machine)**.
+volume par application, maintenant confirmé lui aussi, voir section
+dédiée) tous confirmés en conditions 100% réelles, à l'exception de
+093/094 (jamais déclenchés automatiquement par design) + 325/322
+(Cross-platform Acceptance Harness + Platform Support Matrix), première
+capacité de la plage 140-326, voir section dédiée**.
 086-092, 095/096, et désormais **083-085 (capture d'écran, OCR, arbre
 d'accessibilité)** tous confirmés en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 — capture plein écran
 `1536x960`, capture fenêtre active `1199x616`, OCR réel (`lines=40`),
@@ -105,15 +106,21 @@ comme un fait durable du bac à sable.
    conditions 100% réelles sur une vraie machine (2026-10-16). Microsoft reste
    optionnel, pas encore configuré côté utilisateur.
 2. **Windows natif (083-096), groupe fonctionnellement complet** :
-   086-092, 095/096, et 083-085 (capture d'écran, OCR, accessibilité)
-   tous confirmés en conditions 100% réelles sur une vraie machine (2026-10-16, voir
-   sections dédiées). 089 (volume par application) codé/testé le même
-   jour, reste à confirmer sur une vraie machine (voir section dédiée). 093
-   (Privilege Broker) et 094 (Windows Hello) codés/testés mais jamais
-   déclenchés automatiquement par design (vrai prompt UAC / vraie
-   demande biométrique), optionnel — à tester manuellement si l'utilisateur le
-   souhaite un jour.
-3. **Explorer 140-326** : jamais lues en détail (Marketplace, Platform Adapters, Cross-device…)
+   086-092, 095/096, 083-085, et 089 (volume par application) tous
+   confirmés en conditions 100% réelles sur une vraie machine (2026-10-16, voir
+   sections dédiées). 093 (Privilege Broker) et 094 (Windows Hello)
+   codés/testés mais jamais déclenchés automatiquement par design (vrai
+   prompt UAC / vraie demande biométrique), optionnel — à tester
+   manuellement si l'utilisateur le souhaite un jour.
+3. **Capacités 140-326** : manuel fourni par l'utilisateur le 2026-10-16
+   (`manuel_140-326/`, hors de ce dépôt). Triage complet fait (fork
+   dédié) : ~100-110 des 187 capacités sont réalisables dans ce bac à
+   sable. **325/322 (Cross-platform Acceptance Harness + Platform
+   Support Matrix) livrée** (voir section dédiée) — première de la
+   liste. Suite proposée, par proximité avec l'existant : 248 (config
+   versioning), 171/172 (Storage Map + doublons), 178 (Personal CRM),
+   185-188 (stats/dashboards), 301/302 (kill switch plugin/modèle), 165
+   (timeline sémantique), 227 (plugin registry local).
 
 ## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
 Voir `docs/audits/token-optimization-audit.md` (détail complet, par
@@ -465,11 +472,46 @@ Complète 089 (le volume global, voir plus haut, étant confirmé réel sur une 
   vérifiable dans ce bac à sable Linux, vtables/GUIDs viennent de
   mémoire des en-têtes Windows).
 
-**Reste à confirmer sur une vraie machine** : contrairement au volume global et à
-083-085, pas encore testé en conditions réelles. À vérifier au prochain
-`dotnet run --project src/Auren.Core` : chercher `real per-app audio
-sessions` dans les logs, devrait passer à `success=True` avec un
-`count` reflétant les applications qui jouent du son sur sa machine.
+**Confirmé en conditions 100% réelles sur une vraie machine le 2026-10-16** (run
+Windows suivant) : `real per-app audio sessions: success=True count=4
+error=none` — 4 sessions audio actives trouvées sur sa vraie machine.
+Le groupe Windows natif (083-096) est donc maintenant entièrement
+confirmé en conditions réelles, à l'exception de 093/094 (jamais
+déclenchés automatiquement par design).
+
+## 325 + 322 — Cross-platform Acceptance Harness + Platform Support Matrix (2026-10-16)
+
+Première capacité de la plage 140-326 (manuel fourni par l'utilisateur,
+`manuel_140-326/`, hors de ce dépôt). Formalise un pattern déjà réel :
+`Auren.AcceptanceRunner` (030) tournait déjà, identique, sur ce Linux et
+sur une vraie machine Windows, et le groupe 083-096 dégradait déjà
+honnêtement en `platform_not_supported` hors Windows — mais "quelle
+capacité marche sur quel OS" n'existait que sous forme de prose
+transcrite à la main dans ce fichier après chaque run de l'utilisateur.
+
+- `PlatformSupportMatrixBuilder` (`src/Auren.Windows/`) : registre
+  déclaratif des 14 capacités Windows (083-096) avec, pour chacune, si
+  elle dépend réellement de Win32/COM/WinRT ou non — vérifié en relisant
+  `WindowsNativeGateway`, pas deviné. Trois entrées se sont révélées
+  cross-platform (087 ouverture/fermeture, 092 inspection/arrêt processus
+  via `System.Diagnostics.Process`, 085 redaction via calcul pur sur
+  pixels déjà en mémoire) ; les 13 autres restent Windows-only.
+- Modèle générique (`PlatformSupportMatrixReport`,
+  `src/Auren.Contracts/Platform/`) : même convention que
+  `ContextBudgetBuilder` — `SchemaVersion`, déterministe (testé).
+- `Auren.AcceptanceRunner` écrit `platform-support-matrix.json` à chaque
+  run, à côté d'`acceptance-report.json`.
+
+**Vérifié par exécution réelle dans ce bac à sable** : `Auren.Windows.Tests`
+40/40 → **44/44** (4 nouveaux tests). Suite complète toujours 9/10 (même
+échec pré-existant `Auren.Contracts.Tests`). `platform-support-matrix.json`
+généré : `3/16 entries supported` sur ce Linux — exactement les trois
+entrées cross-platform attendues.
+
+**Reste à confirmer sur une vraie machine** : relancer
+`dotnet run --project tools/Auren.AcceptanceRunner` sur sa machine
+Windows et vérifier que la ligne `Platform support matrix` affiche
+`16/16 entries supported`.
 
 ## Email/calendrier — scaffolding OAuth (2026-10-13, nouveau projet `Auren.EmailCalendar`)
 
@@ -568,6 +610,10 @@ que le CSS corrigé est bien servi — pas de test automatisé navigateur
 possible ici (hors de portée du bac à sable, voir plus haut).
 
 ## À faire côté utilisateur
+- **325/322 (Platform Support Matrix)** : relancer
+  `dotnet run --project tools/Auren.AcceptanceRunner` sur la machine
+  Windows — la ligne `Platform support matrix` devrait afficher
+  `16/16 entries supported` (voir section dédiée plus haut).
 - Remplacer le repo par le dernier zip, puis commit/push
 - (Optionnel) définir `ANTHROPIC_API_KEY` pour activer les paliers cloud
 - (Optionnel) configurer de vrais tarifs Anthropic datés et sourcés dans
@@ -601,14 +647,12 @@ possible ici (hors de portée du bac à sable, voir plus haut).
   Rien à refaire. Toujours jamais démontré par défaut (sans la variable
   d'environnement) pour éviter de dumper le bureau réel de l'utilisateur à
   chaque run.
-- **Windows natif (089, volume par application)** : codé et testé le
-  2026-10-16 (voir section dédiée plus haut), pas encore confirmé en
-  conditions réelles. Reste à lancer `dotnet run --project src/Auren.Core`
-  et chercher `real per-app audio sessions` dans les logs — devrait
-  passer à `success=True` avec un `count` reflétant les applications qui
-  jouent du son sur sa machine (lecture seule, démontrée automatiquement ;
-  régler le volume/mute d'une application précise n'est pas démontré
-  automatiquement, à tester manuellement s'il le souhaite).
+- **Windows natif (089, volume par application)** : confirmé en
+  conditions 100% réelles le 2026-10-16 (voir section dédiée plus haut) —
+  `real per-app audio sessions: success=True count=4`. Rien à refaire.
+  Régler le volume/mute d'une application précise n'est pas démontré
+  automatiquement (effet de bord réel), à tester manuellement s'il le
+  souhaite.
 - **Build sur machine Windows neuve** : si `dotnet build Auren.sln`
   échoue avec `Une stratégie de contrôle d'application a bloqué ce
   fichier`, c'est Smart App Control (sécurité Windows, pas un bug du

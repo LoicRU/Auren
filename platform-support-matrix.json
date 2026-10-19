@@ -1,0 +1,120 @@
+{
+  "SchemaVersion": 1,
+  "GeneratedAtUtc": "2026-10-19T08:26:25.0073817+00:00",
+  "Adapter": "Windows (capacit\u00E9 309)",
+  "OperatingSystemDescription": "Ubuntu 26.04.1 LTS",
+  "Entries": [
+    {
+      "CapabilityNumber": 83,
+      "Name": "Capture d\u0027\u00E9cran contr\u00F4l\u00E9e",
+      "Resource": "windows:screen",
+      "Supported": false,
+      "Reason": "platform_not_supported: screen capture needs GDI (BitBlt/PrintWindow)"
+    },
+    {
+      "CapabilityNumber": 84,
+      "Name": "OCR (texte depuis pixels)",
+      "Resource": "windows:vision",
+      "Supported": false,
+      "Reason": "platform_not_supported: OCR delegates to Windows.Media.Ocr via PowerShell"
+    },
+    {
+      "CapabilityNumber": 84,
+      "Name": "Arbre d\u0027accessibilit\u00E9",
+      "Resource": "windows:accessibility",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs UIAutomationClient via PowerShell"
+    },
+    {
+      "CapabilityNumber": 85,
+      "Name": "Redaction des zones priv\u00E9es",
+      "Resource": "windows:screen (guard int\u00E9gr\u00E9)",
+      "Supported": true,
+      "Reason": "pure pixel-buffer computation (ScreenPrivacyGuard), no Win32/COM dependency \u2014 only meaningful combined with a real 083 capture, but the redaction logic itself runs identically on every OS"
+    },
+    {
+      "CapabilityNumber": 86,
+      "Name": "Fen\u00EAtre active",
+      "Resource": "windows:window (get_active)",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs Win32 GetForegroundWindow"
+    },
+    {
+      "CapabilityNumber": 87,
+      "Name": "Ouverture et fermeture d\u0027application",
+      "Resource": "windows:window (open, close)",
+      "Supported": true,
+      "Reason": "System.Diagnostics.Process.Start / CloseMainWindow \u2014 genuinely cross-platform in .NET"
+    },
+    {
+      "CapabilityNumber": 87,
+      "Name": "Focus d\u0027application",
+      "Resource": "windows:window (focus)",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs Win32 SetForegroundWindow"
+    },
+    {
+      "CapabilityNumber": 88,
+      "Name": "Gestion fen\u00EAtres et multi-\u00E9crans",
+      "Resource": "windows:display",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs Win32 EnumWindows/EnumDisplayMonitors"
+    },
+    {
+      "CapabilityNumber": 89,
+      "Name": "Volume (global et par application)",
+      "Resource": "windows:volume",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs the Core Audio COM API"
+    },
+    {
+      "CapabilityNumber": 90,
+      "Name": "Profils d\u0027alimentation",
+      "Resource": "windows:power (profile)",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs powrprof.dll"
+    },
+    {
+      "CapabilityNumber": 91,
+      "Name": "Lock/Sleep/Restart/Shutdown",
+      "Resource": "windows:power (system)",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs Win32 LockWorkStation/ExitWindowsEx"
+    },
+    {
+      "CapabilityNumber": 92,
+      "Name": "Inspection et arr\u00EAt de processus",
+      "Resource": "windows:process",
+      "Supported": true,
+      "Reason": "System.Diagnostics.Process \u2014 genuinely cross-platform in .NET"
+    },
+    {
+      "CapabilityNumber": 93,
+      "Name": "Privilege Broker (UAC)",
+      "Resource": "windows:privilege_broker",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs the Windows UAC broker"
+    },
+    {
+      "CapabilityNumber": 94,
+      "Name": "Windows Hello",
+      "Resource": "windows:hello",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs Windows.Security.Credentials.UI"
+    },
+    {
+      "CapabilityNumber": 95,
+      "Name": "\u00C9tat Secure Desktop",
+      "Resource": "windows:desktop",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs Win32 OpenInputDesktop"
+    },
+    {
+      "CapabilityNumber": 96,
+      "Name": "Multi-session",
+      "Resource": "windows:session",
+      "Supported": false,
+      "Reason": "platform_not_supported: needs the Terminal Services API"
+    }
+  ]
+}
