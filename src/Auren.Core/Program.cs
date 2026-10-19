@@ -157,6 +157,7 @@ policy.GrantPermanent(ProcessRole.SessionAgent, "windows:session", ["list"], Ris
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:screen", ["capture_full", "capture_active_window"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:vision", ["ocr"], RiskLevel.High, "system:bootstrap");
 policy.GrantPermanent(ProcessRole.SessionAgent, "windows:accessibility", ["get_tree"], RiskLevel.High, "system:bootstrap");
+policy.GrantPermanent(ProcessRole.SessionAgent, "dashboard:summary", ["view"], RiskLevel.Low, "system:bootstrap");
 
 // Capability 006/007: local secrets vault, wired in at Core startup. Real
 // provider API keys (LLM cloud, STT/TTS providers, etc.) will live here
@@ -201,6 +202,14 @@ var personalCrmStore = new PersonalCrmStore(entityStore);
 var tokenAnalytics = new TokenAnalyticsCollector();
 var modelRouter = new ModelRouter(policy, emergencyFreeze, auditLog, logger, tokenAnalytics: tokenAnalytics);
 modelRouter.RegisterProvider(LocalStubProvider.Profile, new LocalStubProvider());
+
+// Capacités 185-188, stats/dashboard — a read-only snapshot assembled
+// from mechanisms that are already real (token analytics, the audit
+// log, the kill switch/freeze state), not a new store. Gated by the
+// Policy Engine like anything else; the kill switch's unconditional
+// override still applies to it (see StatsDashboardService's own doc
+// comment) — viewing the dashboard is not a carved-out exception.
+var statsDashboard = new StatsDashboardService(tokenAnalytics, auditLog, killSwitch, emergencyFreeze, policy);
 
 // Real providers, on demand. "Guide me" mode: the code below makes real
 // HTTP calls (Anthropic's actual REST API, no NuGet SDK needed) rather
@@ -1336,6 +1345,19 @@ logger.Info(
     $"Diagnostic bundle written to '{diagnosticBundlePath}': {diagnosticBundle.Policy.ActiveGrants} active grants, " +
     $"killSwitchEngaged={diagnosticBundle.KillSwitch.Engaged}, frozenCategories={diagnosticBundle.EmergencyFreezes.Count(f => f.Frozen)}, " +
     $"auditIntact={diagnosticBundle.AuditIntegrity.Intact}, dbIntegrityOk={diagnosticBundle.DatabaseIntegrity.Ok}.");
+
+// Demo: capacités 185-188, stats dashboard. Generated last of all,
+// right after the diagnostic bundle above, so its audit/model-usage
+// counts reflect everything every other demo in this program actually
+// did — not a cherry-picked handful of calls.
+var dashboardCorrelationId = Guid.NewGuid().ToString("N");
+var dashboardSnapshot = statsDashboard.GetSnapshot(ProcessRole.SessionAgent, dashboardCorrelationId);
+logger.Info(
+    $"Stats dashboard demo -> {dashboardSnapshot?.Audit.TotalEntries} audit entries ({dashboardSnapshot?.Audit.PolicyAllowedCount} allowed / " +
+    $"{dashboardSnapshot?.Audit.PolicyDeniedCount} denied decisions, {dashboardSnapshot?.Audit.ActionSuccessCount} succeeded / " +
+    $"{dashboardSnapshot?.Audit.ActionFailureCount} failed receipts, integrityIntact={dashboardSnapshot?.Audit.IntegrityIntact}); " +
+    $"model usage: {dashboardSnapshot?.ModelUsage.TotalEvents} completion(s) tracked, {dashboardSnapshot?.ModelUsage.TotalInputTokens} input token(s).",
+    dashboardCorrelationId);
 
 logger.Info("Core running. Press Ctrl+C to stop.");
 try
