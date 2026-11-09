@@ -8,3 +8,4 @@ auren-core-state.json
 # téléchargés localement + modèles — gros, spécifiques à l'OS, jamais
 # committés (même principe que bin/obj). Voir docs/setup-manual.md.
 vendor/
+acceptance-report.json
