@@ -60,9 +60,17 @@ internal static class NativeSqlite
             // ABI-compatible SQLite (System32, present since Windows 10
             // 1809) — the fallback that actually exists on a developer's
             // machine with nothing special installed.
-            foreach (var candidate in new[] { "sqlite3.dll", "winsqlite3.dll" })
-                if (NativeLibrary.TryLoad(candidate, assembly, null, out var winHandle))
-                    return winHandle;
+            //
+            // Both lookups are pinned to one directory on purpose. With the
+            // default search order, "sqlite3.dll" also matches any copy on
+            // PATH: GitHub's Windows runners ship tools that put their own,
+            // incompatible sqlite3.dll there, and every SQLite-backed test
+            // suite crashed with an access violation on first use. Loading
+            // an arbitrary DLL found on PATH is also a hijacking risk.
+            if (NativeLibrary.TryLoad("sqlite3.dll", assembly, DllImportSearchPath.AssemblyDirectory, out var bundled))
+                return bundled;
+            if (NativeLibrary.TryLoad("winsqlite3.dll", assembly, DllImportSearchPath.System32, out var system))
+                return system;
         }
         else
         {
