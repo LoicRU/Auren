@@ -9,3 +9,6 @@ auren-core-state.json
 # committés (même principe que bin/obj). Voir docs/setup-manual.md.
 vendor/
 acceptance-report.json
+
+# Local assistant instructions (kept out of the public repo)
+CLAUDE.md
