@@ -108,3 +108,7 @@ the repository:
 A local [Ollama](https://ollama.com) instance is used for the local model
 tier when one is running. See [`docs/setup-manual.md`](docs/setup-manual.md)
 (in French) for creating the OAuth apps and installing whisper.cpp and Piper.
+
+## License
+
+[MIT](LICENSE)
