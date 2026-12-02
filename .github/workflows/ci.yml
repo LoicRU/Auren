@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WHISPER_VERSION: v1.9.6
+  PIPER_VERSION: 2023.11.14-2
+  PIPER_VOICE: fr_FR-siwis-medium
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
+jobs:
+  acceptance:
+    name: Acceptance (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    timeout-minutes: 40
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Local voice engines used by Auren.Audio.Tests (never committed, see docs/setup-manual.md).
+      - name: Cache voice engines
+        id: vendor-cache
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: vendor-${{ runner.os }}-whisper-${{ env.WHISPER_VERSION }}-piper-${{ env.PIPER_VERSION }}-${{ env.PIPER_VOICE }}
+
+      - name: Install voice engines (Linux)
+        if: runner.os == 'Linux' && steps.vendor-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p vendor && cd vendor
+          git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp.git
+          cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+          cmake --build whisper.cpp/build --config Release -j 4 --target whisper-cli
+          mkdir -p whisper.cpp/models
+          curl -fsSL -o whisper.cpp/models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+          curl -fsSL "https://github.com/rhasspy/piper/releases/download/$PIPER_VERSION/piper_linux_x86_64.tar.gz" | tar -xz
+          mkdir -p "piper-voices/$PIPER_VOICE"
+          base="https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/$PIPER_VOICE"
+          curl -fsSL -o "piper-voices/$PIPER_VOICE/$PIPER_VOICE.onnx" "$base.onnx"
+          curl -fsSL -o "piper-voices/$PIPER_VOICE/$PIPER_VOICE.onnx.json" "$base.onnx.json"
+
+      - name: Install voice engines (Windows)
+        if: runner.os == 'Windows' && steps.vendor-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force vendor | Out-Null
+          Set-Location vendor
+          git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp.git
+          cmake -S whisper.cpp -B whisper.cpp/build -DBUILD_SHARED_LIBS=OFF
+          cmake --build whisper.cpp/build --config Release -j 4 --target whisper-cli
+          New-Item -ItemType Directory -Force whisper.cpp/models | Out-Null
+          Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -OutFile whisper.cpp/models/ggml-base.bin
+          Invoke-WebRequest "https://github.com/rhasspy/piper/releases/download/$env:PIPER_VERSION/piper_windows_amd64.zip" -OutFile piper.zip
+          Expand-Archive piper.zip -DestinationPath . ; Remove-Item piper.zip
+          $voiceDir = "piper-voices/$env:PIPER_VOICE"
+          New-Item -ItemType Directory -Force $voiceDir | Out-Null
+          $base = "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/$env:PIPER_VOICE"
+          Invoke-WebRequest "$base.onnx" -OutFile "$voiceDir/$env:PIPER_VOICE.onnx"
+          Invoke-WebRequest "$base.onnx.json" -OutFile "$voiceDir/$env:PIPER_VOICE.onnx.json"
+
+      # On Windows the binaries carry .exe and MSBuild puts whisper-cli under Release/.
+      - name: Point Auren.Audio at the Windows binaries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          "AUREN_WHISPER_BIN=$PWD\vendor\whisper.cpp\build\bin\Release\whisper-cli.exe" >> $env:GITHUB_ENV
+          "AUREN_PIPER_BIN=$PWD\vendor\piper\piper.exe" >> $env:GITHUB_ENV
+
+      - name: Build and run every test suite
+        run: dotnet run --project tools/Auren.AcceptanceRunner
+
+      - name: Upload acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: acceptance-report-${{ matrix.os }}
+          path: |
+            acceptance-report.json
+            platform-support-matrix.json
+          if-no-files-found: ignore
