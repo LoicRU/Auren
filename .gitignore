@@ -10,5 +10,6 @@ auren-core-state.json
 vendor/
 acceptance-report.json
 
-# Local assistant instructions (kept out of the public repo)
+# Local-only notes, kept out of the repository
 CLAUDE.md
+docs/audits/

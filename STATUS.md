@@ -133,12 +133,10 @@ comme un fait durable du bac à sable.
    dédiée. Prochaine liste à établir parmi les ~100-110
    capacités du triage initial encore non traitées.
 
-## Audit d'optimisation des tokens (2026-10-13, cinq passes, vérifié par exécution réelle)
-Voir `docs/audits/token-optimization-audit.md` (détail complet, par
-finding B-1 à B-11) et `...-benchmarks.md`. SDK .NET 8.0.130 installé
-dans le bac à sable (`dotnet-install.sh`, sans root). `dotnet build
-Auren.sln` : 0 warning, 0 erreur. 7 projets de test : **194/194 vert,
-0 échec** (contre ~177/178 avant cet audit).
+## Optimisation des tokens (2026-10-13, cinq passes, vérifiée par exécution réelle)
+Findings numérotés B-1 à B-11 (repris dans les noms de tests). SDK .NET
+8.0.130. `dotnet build Auren.sln` : 0 warning, 0 erreur. 7 projets de
+test : **194/194 vert, 0 échec** (contre ~177/178 avant ces passes).
 
 **Passe 5 — première vraie économie de tokens mesurée (B-11)** :
 `ContextBuilder` résumait des blocs via un vrai appel modèle sur la seule
@@ -150,7 +148,7 @@ programme (`git stash` isolé) : **5 appels résumeur → 0** dans la démo
 pipeline, **12 → 7 événements routeur** au total. Comportement inchangé
 (mêmes tests) quand le contenu ne tient réellement pas.
 
-Faits et vérifiés par exécution réelle : `CLAUDE.md` (racine) ; plafond
+Faits et vérifiés par exécution réelle : plafond
 déterministe sur `read_file` (B-1) ; instrumentation du cache Anthropic
 (B-5) ; `HierarchicalSummarizer` sépare son instruction fixe (cacheable)
 de son contenu (B-6 — gain réel probablement nul aujourd'hui, le préfixe
@@ -176,7 +174,7 @@ n'existe pas encore.
 **Bug pré-existant, hors périmètre, non corrigé** : `OllamaProvider`
 plante sur un cas de cancellation réseau propre à ce bac à sable
 (connexion à un port fermé qui expire au lieu d'être refusée) —
-confirmé pré-existant via `git stash`, documenté dans l'audit.
+confirmé pré-existant via `git stash`.
 
 ## Windows natif — 086-096 (2026-10-16, nouveau projet `Auren.Windows`)
 
