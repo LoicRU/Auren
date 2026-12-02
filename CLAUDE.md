@@ -1,7 +1,7 @@
 # AUREN — instructions pour Claude Code
 
 Lis ceci en entier (court, exprès) avant de lire autre chose. Ne charge pas
-`README.md` en entier par défaut : c'est un journal append-only (~130 Ko,
+`docs/JOURNAL.md` en entier par défaut : c'est un journal append-only (~130 Ko,
 ~8000 lignes) de chaque capacité livrée depuis le début du projet. Utile
 pour l'historique détaillé d'une capacité précise, inutile comme contexte
 par défaut.
@@ -10,15 +10,15 @@ par défaut.
 
 1. **`STATUS.md`** (racine, ~2 Ko) — état courant : version, tests verts,
    % de capacités faites, ce qui est bloqué et pourquoi, prochaines étapes.
-   C'est la source de vérité pour "où en est le projet", pas le README.
+   C'est la source de vérité pour "où en est le projet", pas le journal.
 2. Pour une capacité précise (ex. "context budget", "model router") :
-   `grep -n "^## Mise à jour" README.md` pour lister les sections, puis lire
+   `grep -n "^## Mise à jour" docs/JOURNAL.md` pour lister les sections, puis lire
    uniquement celle(s) qui concerne(nt) la tâche — jamais le fichier entier.
 3. Le code lui-même (commentaires XML sur les classes dans `src/`) documente
    le "pourquoi" de chaque capacité, numérotée selon le manuel de 326
    capacités (`AUREN_Manuel_Implementation_Exhaustif_Priorise_v2_2...`, pas
    dans ce dépôt). Un commentaire de classe cite son numéro de capacité —
-   cherche ce numéro dans README.md seulement si le commentaire ne suffit
+   cherche ce numéro dans docs/JOURNAL.md seulement si le commentaire ne suffit
    pas déjà.
 
 ## Contraintes d'environnement réelles (vérifiées, pas supposées)
@@ -114,13 +114,13 @@ par défaut.
   reproductible (même requête → même plan) et incrémenter la version si le
   résultat change pour une requête existante.
 - Ne jamais remplacer une capacité prévue par une version simplifiée pour
-  réduire les tokens ; documenter dans `STATUS.md`/le README plutôt que de
+  réduire les tokens ; documenter dans `STATUS.md`/le journal plutôt que de
   brider silencieusement.
 
 ## Méthode attendue pour une tâche de dev
 
 1. Mesurer/lire le minimum utile avant de modifier (grep ciblé, pas de
-   lecture intégrale de README.md ou de gros fichiers générés comme
+   lecture intégrale de docs/JOURNAL.md ou de gros fichiers générés comme
    `acceptance-report.json`).
 2. Modifier par lots cohérents ; ne pas réécrire un module stable sans
    bénéfice démontré.
@@ -128,7 +128,7 @@ par défaut.
    réellement (`tools/Auren.AcceptanceRunner`, voir plus haut) avant
    d'affirmer qu'ils passent — jamais par supposition.
 4. Mettre à jour `STATUS.md` (court) plutôt que d'ajouter une nouvelle
-   section `README.md` à chaque micro-changement si le changement n'est pas
+   section `docs/JOURNAL.md` à chaque micro-changement si le changement n'est pas
    une capacité livrée au sens du manuel.
 5. Résumer ce qui a changé et pourquoi, sans recopier tout le processus
    d'exploration dans la réponse.

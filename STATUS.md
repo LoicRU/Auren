@@ -33,7 +33,7 @@ de Windows, dossier `secrets/` jamais créé, exécutable enfant sans
 `.exe`, deadlock du pipe stdout dans l'interop PowerShell (OCR/
 accessibilité/Hello), et
 `global.json` trop strict pour accepter le SDK réellement installé sur une vraie machine.**
-Détail historique, bugs et décisions : voir `README.md`.
+Détail historique, bugs et décisions : voir `docs/JOURNAL.md`.
 
 ## Terminé
 | Domaine | Capacités |
@@ -129,7 +129,7 @@ comme un fait durable du bac à sable.
    sémantique) et 227 (plugin registry local) toutes livrées** (voir
    sections dédiées) — toute la liste proposée le 2026-10-19 est faite.
    Portée de chacune déduite du seul libellé (manuel non présent dans ce
-   dépôt) — documenté explicitement comme tel dans chaque section README
+   dépôt) — documenté explicitement comme tel dans chaque section du journal (`docs/JOURNAL.md`)
    dédiée. Prochaine liste à établir parmi les ~100-110
    capacités du triage initial encore non traitées.
 

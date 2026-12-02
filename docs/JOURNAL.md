@@ -1,5 +1,5 @@
 # AUREN — Core
-> **État actuel et prochaines étapes : voir [`STATUS.md`](STATUS.md)** (page unique, tenue à jour). Ce README est le journal détaillé.
+> **État actuel et prochaines étapes : voir [`STATUS.md`](../STATUS.md)** (page unique, tenue à jour). Ce fichier est le journal détaillé.
 
 
 Squelette réel et testé de la couche fondation P0 Security du manuel,
