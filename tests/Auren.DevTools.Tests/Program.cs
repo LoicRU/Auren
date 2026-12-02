@@ -363,7 +363,7 @@ static (FileGateway Gateway, string Root) NewGatewayForPatchTests()
 async Task<(bool, string)> TestBuildDiagnosticsParserRealBrokenBuild()
 {
     var projectDir = NewTempDir();
-    WriteOfflineNuGetConfig(projectDir); // this sandbox blocks nuget.org; a bare console app needs no packages, just no restore attempt against it
+    WriteOfflineNuGetConfig(projectDir); // this Linux dev environment blocks nuget.org; a bare console app needs no packages, just no restore attempt against it
     File.WriteAllText(Path.Combine(projectDir, "broken.csproj"),
         "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>");
     // A genuine compile error: referencing an undefined identifier.

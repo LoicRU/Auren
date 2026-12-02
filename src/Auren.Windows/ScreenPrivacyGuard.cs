@@ -16,7 +16,7 @@ namespace Auren.Windows;
 ///
 /// Contrairement au reste de ce projet, cette classe ne fait aucun appel
 /// Win32/COM — pur calcul sur un buffer de pixels déjà en mémoire — donc
-/// testée pour de vrai dans ce bac à sable Linux, pas seulement via un
+/// testée pour de vrai dans l'environnement de développement Linux, pas seulement via un
 /// chemin platform_not_supported.
 ///
 /// Liste par défaut volontairement restreinte aux gestionnaires de mots

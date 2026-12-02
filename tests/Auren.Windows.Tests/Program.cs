@@ -6,7 +6,7 @@ using Auren.Windows;
 
 // Same no-framework harness as every other *.Tests project in this repo.
 //
-// This sandbox is Linux, so the Win32-only paths (active window, focus,
+// This Linux dev environment is Linux, so the Win32-only paths (active window, focus,
 // lock/sleep/restart/shutdown) can only be tested for graceful
 // degradation (isWindowsOverride: false -> honest platform_not_supported,
 // never an exception). Process listing/open/close genuinely run for real

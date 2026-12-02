@@ -6,8 +6,7 @@ namespace Auren.Windows;
 
 /// <summary>
 /// Capacités 086 (détection fenêtre active) et 087 (focus, partie Win32)
-/// du manuel. P/Invoke direct vers user32.dll — pas de NuGet, ce bac à
-/// sable n'y a pas accès, et les déclarations P/Invoke compilent très
+/// du manuel. P/Invoke direct vers user32.dll — pas de NuGet, l'environnement de développement n'y a pas accès, et les déclarations P/Invoke compilent très
 /// bien cross-platform de toute façon (elles échouent seulement à se
 /// résoudre à l'exécution sur non-Windows, ce que
 /// <see cref="WindowsNativeGateway"/> garde via OperatingSystem.IsWindows()

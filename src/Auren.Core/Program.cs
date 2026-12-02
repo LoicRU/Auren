@@ -26,8 +26,8 @@ var baseDir = AppContext.BaseDirectory;
 // into the second: a memory scope that expected exactly one surviving
 // item after a delete now has two, a Single() written for a fresh run
 // throws "Sequence contains more than one element" on a second run.
-// This was found on a real user's machine, not caught in the sandbox
-// this was built in, because that sandbox was manually wiped before
+// This was found on a real user's machine, not caught in the Linux dev environment
+// this was built in, because that environment was manually wiped before
 // every verification run — a step a real first-time user has no reason
 // to know about. Fixed at the source: wipe this demo's own generated
 // state at the start of every run, so it's genuinely safe to re-run as
@@ -238,7 +238,7 @@ var statsDashboard = new StatsDashboardService(tokenAnalytics, auditLog, killSwi
 //
 // The API key is read once, here, from an environment variable — never
 // hardcoded, never logged, never pasted into this file. If it's not set
-// (which it won't be in this sandbox unless you set it), the cloud
+// (which it won't be in this Linux dev environment unless you set it), the cloud
 // providers report a clean "not configured" failure and the router
 // falls back exactly as it already did — same observable behavior as
 // before, but now backed by real, functional code the moment a key IS
@@ -303,7 +303,7 @@ var emailCalendarGateway = new EmailCalendarGateway(
 
 // Capacités 086/087/091/092: contrôle natif Windows. Pas de "guide me"
 // par variable d'environnement ici — rien à configurer, juste détecte le
-// système d'exploitation réel au démarrage. Sur ce bac à sable Linux,
+// système d'exploitation réel au démarrage. Sur l'environnement de développement Linux,
 // les actions purement Win32 (fenêtre active, focus, lock/sleep/restart/
 // shutdown) échouent honnêtement en platform_not_supported ; la gestion
 // de processus (list/open/close/terminate) repose sur
@@ -852,8 +852,7 @@ emergencyFreeze.Unfreeze(FreezeCategory.Network, ProcessRole.Core, routerCorrela
 
 // Demo: capacités 301/302, scoped kill switch — disable exactly one
 // named model, not everything (014) and not a whole category (015).
-// 'local-stub' is the one provider that reliably succeeds in this
-// sandbox (cloud/Ollama remain structurally eligible but genuinely fail
+// 'local-stub' is the one provider that reliably succeeds in this Linux dev environment (cloud/Ollama remain structurally eligible but genuinely fail
 // here, same as the Quality-priority demo above) — disabling it
 // specifically means every attempt now genuinely fails, an honest result
 // rather than a cherry-picked success.
@@ -869,7 +868,7 @@ var routedAfterResume = await modelRouter.RouteAsync(ProcessRole.SessionAgent,
     new ModelRequest { Prompt = "Summarize the project status.", Priority = RoutingPriority.Quality }, cts.Token, scopedCorrelationId);
 logger.Info(
     $"Scoped kill switch demo -> with 'model:local-stub' specifically disabled, routing success={routedWhileModelDisabled.Success} error={routedWhileModelDisabled.Error} " +
-    "(expected a genuine failure in this sandbox — the one normally-reliable provider is the one now disabled); " +
+    "(expected a genuine failure in this Linux dev environment — the one normally-reliable provider is the one now disabled); " +
     $"an unrelated resource stayed allowed={unrelatedResourceStillAllowed.Allowed} (expected true); " +
     $"after resuming, routed to '{routedAfterResume.ProviderUsed}' (expected local-stub again).",
     scopedCorrelationId);
@@ -953,7 +952,7 @@ else
 
 // Demo: capacités 086/087/091/092, contrôle natif Windows. Sur Windows
 // réel (sur une vraie machine), active window et le round-trip open+terminate
-// fonctionnent pour de vrai ; sur ce bac à sable Linux, active window
+// fonctionnent pour de vrai ; dans l'environnement de développement Linux, active window
 // échoue honnêtement en platform_not_supported mais list/open/terminate
 // marchent quand même pour de vrai (System.Diagnostics.Process est
 // cross-platform). Lock/Sleep/Restart/Shutdown ne sont JAMAIS appelés
@@ -1268,7 +1267,7 @@ logger.Info(
 // out of real MSBuild output.
 var demoBrokenProjectDir = Path.Combine(filesWorkspaceDir, "demo-broken-project");
 Directory.CreateDirectory(demoBrokenProjectDir);
-// This sandbox blocks nuget.org; a bare console app needs no packages,
+// This Linux dev environment blocks nuget.org; a bare console app needs no packages,
 // just no restore attempt against a source it can't reach.
 File.WriteAllText(Path.Combine(demoBrokenProjectDir, "NuGet.Config"), "<?xml version=\"1.0\" encoding=\"utf-8\"?><configuration><packageSources><clear /></packageSources></configuration>");
 File.WriteAllText(Path.Combine(demoBrokenProjectDir, "broken.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings></PropertyGroup></Project>");

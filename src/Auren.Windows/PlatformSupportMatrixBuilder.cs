@@ -19,7 +19,7 @@ namespace Auren.Windows;
 /// fermeture d'application, System.Diagnostics.Process), 092 (inspection
 /// et arrêt de processus, même raison) et 085 (redaction, calcul pur sur
 /// un buffer de pixels déjà en mémoire, ScreenPrivacyGuard) — les trois
-/// sont déjà testés pour de vrai dans ce bac à sable Linux, pas seulement
+/// sont déjà testés pour de vrai dans l'environnement de développement Linux, pas seulement
 /// vérifiés via platform_not_supported comme le reste du groupe 083-096.
 /// </summary>
 public static class PlatformSupportMatrixBuilder

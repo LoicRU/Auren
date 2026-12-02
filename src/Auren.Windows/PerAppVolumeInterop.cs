@@ -18,8 +18,7 @@ namespace Auren.Windows;
 /// [ComImport] annoncent le bon IID sur le même objet, pas de P/Invoke
 /// supplémentaire nécessaire.
 ///
-/// Comme pour le volume global, RIEN ici n'est vérifiable dans ce bac à
-/// sable Linux — vtables et GUIDs viennent de mémoire des en-têtes
+/// Comme pour le volume global, RIEN ici n'est vérifiable dans l'environnement de développement Linux — vtables et GUIDs viennent de mémoire des en-têtes
 /// Windows (mmdeviceapi.h, audiopolicy.h), jamais exécutés ici. À
 /// confirmer sur une vraie machine avant de faire confiance au résultat.
 /// </summary>

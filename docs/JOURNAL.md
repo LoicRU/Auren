@@ -922,7 +922,7 @@ d'être documenté, pas seulement un silence.
 existe comme champ sur `MemoryItem` et `EpisodicMemoryItem` depuis le
 début (069/070), mais **rien nulle part ne l'écrivait jamais**. Un champ
 déclaré mais jamais rempli — exactement le genre d'écart entre
-"documenté" et "réel" que cette session a appris à traquer.
+"documenté" et "réel" que cette itération a appris à traquer.
 
 ```
 src/Auren.Memory/MemoryLifecycle.cs
@@ -1135,7 +1135,7 @@ src/Auren.DevTools/BuildDiagnosticsParser.cs   114 — analyse du vrai format MS
 
 ### Deux vrais bugs trouvés en vérifiant la démo réelle, aucun dans `BuildDiagnosticsParser` lui-même
 
-**Bug 1 — restauration NuGet bloquée.** Un projet autonome hors du dépôt AUREN tente par défaut de restaurer depuis `nuget.org`, bloqué par les restrictions réseau du bac à sable (403 Forbidden). Corrigé en ajoutant un `NuGet.Config` local avec `<clear/>` — une application console basique n'a besoin d'aucun paquet, juste d'aucune tentative de restauration contre une source inatteignable.
+**Bug 1 — restauration NuGet bloquée.** Un projet autonome hors du dépôt AUREN tente par défaut de restaurer depuis `nuget.org`, bloqué par les restrictions réseau de l'environnement de développement (403 Forbidden). Corrigé en ajoutant un `NuGet.Config` local avec `<clear/>` — une application console basique n'a besoin d'aucun paquet, juste d'aucune tentative de restauration contre une source inatteignable.
 
 **Bug 2 — mauvais diagnostic de ma part.** La démo affichait `exitCode=-1` et j'ai d'abord cru à un timeout. En réalité, `-1` est une sentinelle générique utilisée par **tous** les chemins de refus (allowlist, scope, policy) — je n'avais jamais loggé le champ `Error` réel. La vraie cause : `command:dotnet` n'était accordé à aucun rôle, seul `command:git` l'était. Trouvé en ajoutant un vrai chronomètre autour de l'appel (0,0 seconde écoulée — clairement pas un vrai timeout) plutôt que de continuer à deviner. Corrigé le grant manquant, et le message de log affiche maintenant systématiquement `Error` et `TimedOut` pour ne plus jamais avoir à deviner.
 
@@ -1196,7 +1196,7 @@ src/Auren.Contracts/Diagnostics/CompatibilityMatrix.cs      033 — décisions d
 
 **033 — les décisions pilotent vraiment la configuration, pas juste un rapport.** `Core/Program.cs` n'affiche pas seulement les recommandations : `WorkScheduler` et `DiskQuotaManager` sont construits avec les vraies valeurs calculées, remplaçant les constantes codées en dur précédentes.
 
-**Résultat réel et intéressant obtenu en vérifiant la démo** : ce bac à sable n'a **qu'un seul cœur CPU**. La matrice l'a correctement détecté, marqué "Unavailable" pour la concurrence du scheduler, et recommandé `maxConcurrency=1` (jamais 0, plancher toujours respecté). Le scheduler continue de fonctionner parfaitement, juste sérialisé plutôt que parallélisé.
+**Résultat réel et intéressant obtenu en vérifiant la démo** : l'environnement de développement n'a **qu'un seul cœur CPU**. La matrice l'a correctement détecté, marqué "Unavailable" pour la concurrence du scheduler, et recommandé `maxConcurrency=1` (jamais 0, plancher toujours respecté). Le scheduler continue de fonctionner parfaitement, juste sérialisé plutôt que parallélisé.
 
 **149 tests automatisés au total, tous verts** (11 Core.Tests, 8 Secrets.Tests, 70 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests).
 
@@ -1227,14 +1227,14 @@ La majorité de ce qui est honnêtement buildable sans matériel réel, clé API
 
 ## Mise à jour : vraie intégration LLM (guidée par l'utilisateur)
 
-**Première capacité de cette session construite en mode collaboratif**, sur demande explicite : *"on va faire tout ce qui demande mon aide maintenant, tu vas me guider."* Trois vrais paliers de modèle, remplaçant les stubs — exactement le langage du manuel : *"utiliser petit modèle/router ou logique locale avant modèle premium."*
+**Première capacité construite en mode collaboratif**, sur demande explicite : *"on va faire tout ce qui demande mon aide maintenant, tu vas me guider."* Trois vrais paliers de modèle, remplaçant les stubs — exactement le langage du manuel : *"utiliser petit modèle/router ou logique locale avant modèle premium."*
 
 ```
 src/Auren.Contracts/ModelRouting/AnthropicCloudProvider.cs   Vrais appels HTTP vers l'API Anthropic
 src/Auren.Contracts/ModelRouting/OllamaProvider.cs             Vrais appels HTTP vers Ollama en local
 ```
 
-**Aucun paquet NuGet nécessaire.** Les deux API sont du REST/JSON pur — `HttpClient` et `System.Text.Json` suffisent, tous deux dans le framework .NET de base. Ça a permis de construire et tester le vrai code d'intégration **directement dans ce bac à sable**, sans attendre un environnement de développement local.
+**Aucun paquet NuGet nécessaire.** Les deux API sont du REST/JSON pur — `HttpClient` et `System.Text.Json` suffisent, tous deux dans le framework .NET de base. Ça a permis de construire et tester le vrai code d'intégration **directement dans l'environnement de développement**, sans attendre un environnement de développement local.
 
 **Trois paliers réels enregistrés dans le Model Router :**
 - `cloud-fast` (Claude Haiku) — rapide, économique, la moitié "petit modèle" du manuel
@@ -1245,7 +1245,7 @@ src/Auren.Contracts/ModelRouting/OllamaProvider.cs             Vrais appels HTTP
 
 **Testé sans avoir besoin d'une vraie clé** : un faux `HttpMessageHandler` capture les requêtes réelles envoyées par `AnthropicCloudProvider` et vérifie qu'elles respectent exactement le contrat de la vraie API (en-têtes `x-api-key`/`anthropic-version`, structure JSON du corps), puis simule des réponses au format exact d'une vraie réponse Anthropic (succès et erreur d'authentification) pour vérifier l'analyse. Le test d'Ollama va plus loin : une vraie tentative de connexion contre un port où rien n'écoute, un vrai `HttpRequestException` intercepté et rapporté clairement — pas simulé.
 
-**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : sans clé fournie dans ce bac à sable, `cloud-premium` et `cloud-fast` échouent proprement avec `provider_not_configured`, `local-ollama` tente une vraie connexion et reçoit un vrai `Connection refused` (Ollama n'est pas installé ici), puis le routeur bascule vers le stub déterministe qui réussit — exactement la chaîne de repli honnête attendue.
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : sans clé fournie dans l'environnement de développement, `cloud-premium` et `cloud-fast` échouent proprement avec `provider_not_configured`, `local-ollama` tente une vraie connexion et reçoit un vrai `Connection refused` (Ollama n'est pas installé ici), puis le routeur bascule vers le stub déterministe qui réussit — exactement la chaîne de repli honnête attendue.
 
 **Ce qu'il te reste à faire, toi :**
 1. **Pour activer les vrais appels cloud** : fournir une clé `ANTHROPIC_API_KEY` via une variable d'environnement, jamais collée dans le chat.
@@ -1274,7 +1274,7 @@ src/Auren.Onboarding/
 tests/Auren.Onboarding.Tests/  Vrai sous-processus serveur, vrais appels HTTP
 ```
 
-**Pourquoi ASP.NET Core, pas WPF/WinForms.** Le même code tourne et se teste identiquement sous Linux (ce bac à sable) et Windows (la machine de l'utilisateur) — aucun paquet NuGet nécessaire, ASP.NET Core fait partie du SDK .NET de base. Contrairement à une appli desktop native qui n'aurait jamais pu être vérifiée ici.
+**Pourquoi ASP.NET Core, pas WPF/WinForms.** Le même code tourne et se teste identiquement sous Linux (l'environnement de développement) et Windows (la machine de l'utilisateur) — aucun paquet NuGet nécessaire, ASP.NET Core fait partie du SDK .NET de base. Contrairement à une appli desktop native qui n'aurait jamais pu être vérifiée ici.
 
 **Les six états exigés par le manuel, jamais décoratifs.** `listening/reasoning/acting/confirming/error/offline` sont tous affichés en permanence dans l'UI — mais "listening" (écoute) est explicitement barré et étiqueté "non disponible", puisque cette démo n'a aucun micro connecté. Le simuler comme actif aurait été exactement le "faux indicateur décoratif" que le manuel interdit. Chaque état réel est déclenché par un vrai événement (un vrai appel réseau en cours, une vraie erreur interceptée), jamais par une boucle d'animation.
 
@@ -1332,7 +1332,7 @@ src/Auren.Core/
 
 **052 — l'orchestrateur, sans réimplémentation.** `ContextBuilder` ne fait que décider l'ordre d'appel : recherche unifiée (082) → scoring (054) → déduplication (057) → résumé des blocs trop volumineux (055) → budget final (079/081). Aucune de ces étapes n'est dupliquée, seulement composée.
 
-**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : le pipeline complet tourne de bout en bout, y compris un vrai résumé exercé via `DelegatingProvider` → `ModelRouter` → repli en cascade jusqu'au stub local déterministe (aucune clé API ni Ollama disponibles dans ce bac à sable) — sur la machine de l'utilisateur avec Ollama actif, ce serait un vrai résumé sémantique.
+**Vérifié en conditions réelles dans `Core/Program.cs`**, journal complet relu ligne par ligne (une seule ligne `error`, celle attendue) : le pipeline complet tourne de bout en bout, y compris un vrai résumé exercé via `DelegatingProvider` → `ModelRouter` → repli en cascade jusqu'au stub local déterministe (aucune clé API ni Ollama disponibles dans l'environnement de développement) — sur la machine de l'utilisateur avec Ollama actif, ce serait un vrai résumé sémantique.
 
 **174 tests automatisés au total, tous verts** (12 Core.Tests, 8 Secrets.Tests, 90 Contracts.Tests, 27 Memory.Tests, 19 Files.Tests, 13 DevTools.Tests, 5 Onboarding.Tests).
 
@@ -1396,8 +1396,7 @@ celui-ci n'a donc pas été inventé pour faire un compte rond.
 **Pas de nouveau bug trouvé cette fois** : build à 0 warning du premier
 coup, les 2 nouveaux tests sont passés sans itération. Vérifié aussi que
 rien n'a régressé ailleurs (`Core/Secrets/Contracts/Memory/Files.Tests`
-tous verts) ; `DevTools.Tests` a 2 échecs liés à une restriction réseau du
-bac à sable pour un sous-build de test (`NuGet` hors-ligne) —
+tous verts) ; `DevTools.Tests` a 2 échecs liés à une restriction réseau de l'environnement de développement pour un sous-build de test (`NuGet` hors-ligne) —
 confirmé préexistant avant ce changement via `git stash`, aucun rapport
 avec ce travail.
 
@@ -1413,7 +1412,7 @@ Première capacité du manuel 140-326 (nouveau fichier fourni par l'utilisateur,
 `manuel_140-326/`, hors de ce dépôt — voir `STATUS.md`). Choisie en
 premier parce qu'elle formalise un pattern qui existait déjà de façon
 informelle : `Auren.AcceptanceRunner` (030) tourne déjà, telle quelle,
-sur ce bac à sable Linux et sur une vraie machine Windows, et chaque
+dans l'environnement de développement Linux et sur une vraie machine Windows, et chaque
 capacité 083-096 dégrade déjà honnêtement en `platform_not_supported`
 hors Windows — mais le résultat "quelle capacité marche sur quel OS"
 n'existait que sous forme de prose transcrite à la main dans `STATUS.md`
@@ -1446,14 +1445,14 @@ macOS/Linux/Android/iOS (310-313 du manuel) n'existe dans ce dépôt, donc
 le registre ne couvre que l'adapter Windows (309) — pas de fausse entrée
 pour un adapter qui n'a pas été écrit.
 
-**Vérifié par exécution réelle dans ce bac à sable** : build à 0
+**Vérifié par exécution réelle dans l'environnement de développement** : build à 0
 warning/0 erreur, `Auren.Windows.Tests` passe de 40/40 à **44/44** (4
 nouveaux tests : couverture complète des 14 numéros de capacité,
 reproductibilité, tout `Supported` quand `isWindowsOverride=true`, et la
 correspondance exacte 3-supportées/13-dégradées avec le vrai comportement
 de `WindowsNativeGateway` quand `isWindowsOverride=false`).
 `Auren.AcceptanceRunner` passe toujours 9/10 suites (même échec
-pré-existant `Auren.Contracts.Tests` documenté dans `CLAUDE.md`, testé en
+pré-existant `Auren.Contracts.Tests` documenté dans `STATUS.md`, testé en
 isolation en commentant temporairement son seul appel puis restauré à
 l'identique — `git diff` vérifié vide après coup) et écrit
 `platform-support-matrix.json` : `3/16 entries supported` sur ce Linux,
@@ -1502,7 +1501,7 @@ Confiance fixée à `1.0` (contrairement aux préférences, qui peuvent être
 inférées) : une config est, par construction, toujours posée par un
 acteur explicite — humain ou appelant autorisé — jamais devinée.
 
-**Vérifié par exécution réelle dans ce bac à sable** : 4 nouveaux tests
+**Vérifié par exécution réelle dans l'environnement de développement** : 4 nouveaux tests
 dans `Auren.Memory.Tests` (31/31, était 27/27) — nominal (set deux fois,
 historique à 2 entrées), rollback (restaure la V1 comme courante, 3
 versions dans l'historique dont la V1 originale intacte), refus d'un
@@ -1550,7 +1549,7 @@ théorique. Limite honnête : un fichier individuel au-delà de 200 Mo
 n'est pas hashé (configurable), plutôt qu'un scan silencieux d'un fichier
 énorme.
 
-**Vérifié par exécution réelle dans ce bac à sable** : 3 nouveaux tests
+**Vérifié par exécution réelle dans l'environnement de développement** : 3 nouveaux tests
 dans `Auren.Files.Tests` (19/19 -> **22/22**) — répartition dossier/
 extension correcte sur de vrais fichiers, non-faux-positif des doublons
 par taille, refus hors-scope/sans-grant (retourne `null`, jamais
@@ -1590,7 +1589,7 @@ contacts jamais recontactés ou dont le dernier contact dépasse un seuil
 donné. C'est la seule requête qui transforme "un carnet d'adresses" en
 "un CRM" : savoir à qui écrire.
 
-**Vérifié par exécution réelle dans ce bac à sable** : 3 nouveaux tests
+**Vérifié par exécution réelle dans l'environnement de développement** : 3 nouveaux tests
 dans `Auren.Memory.Tests` (31/31 -> **34/34**) — ajout + log
 d'interaction (confirme que les autres attributs du contact survivent
 intacts), requête de relance (contact jamais contacté et contact ancien
@@ -1636,17 +1635,17 @@ oubliée — un premier jet de test l'attendait comme un bug
 Switch puis s'attendait à lire l'instantané), a échoué, et la correction
 a été de corriger le test, pas le service : contourner l'invariant pour
 que la démo "marche" aurait été exactement le genre de chemin de
-contournement que `CLAUDE.md` interdit. À l'inverse, un gel d'urgence
+contournement que les invariants du projet interdisent. À l'inverse, un gel d'urgence
 (`EmergencyFreeze`, catégorie `Network`/`Remote`/`Agents`) ne bloque PAS
 la consultation du tableau de bord — sa requête ne porte aucune
 catégorie, puisque lire un état déjà enregistré localement n'est ni un
 appel réseau, ni une action distante, ni une action d'agent — tout en
 rapportant correctement quelle(s) catégorie(s) sont gelées.
 
-**Vérifié par exécution réelle dans ce bac à sable** : 4 nouveaux tests
+**Vérifié par exécution réelle dans l'environnement de développement** : 4 nouveaux tests
 dans `Auren.Contracts.Tests` (vérifiés 110/110 verts en isolant
 temporairement le seul test pré-existant qui plante le process entier
-dans ce bac à sable — voir `CLAUDE.md` — puis restaurés à l'identique,
+dans l'environnement de développement — voir `STATUS.md` — puis restaurés à l'identique,
 `git diff` vérifié vide sur ce test après coup) : agrégation nominale
 (comptes exacts d'autorisations/refus/succès/échecs, en tenant compte du
 fait que la propre vérification de policy du tableau de bord s'ajoute
@@ -1698,7 +1697,7 @@ fonctionner à l'identique sans rien changer, vérifié par un test dédié
 `dotnet build Auren.sln` qui reste à 0 warning/0 erreur sans toucher un
 seul autre fichier de test.
 
-**Vérifié par exécution réelle dans ce bac à sable** : 5 nouveaux tests
+**Vérifié par exécution réelle dans l'environnement de développement** : 5 nouveaux tests
 dans `Auren.Contracts.Tests` (vérifiés 115/115 verts en isolant
 temporairement le test Ollama pré-existant, restauré à l'identique après
 — `git diff` vérifié vide) : nominal (bloque uniquement son propre
@@ -1712,7 +1711,7 @@ nouvelle base `policy.db` a maintenant 4 migrations, pas 3 ; une vraie
 conséquence du changement, pas une régression masquée). Câblé dans
 `Auren.Core/Program.cs` avec un bloc de démo qui désactive
 spécifiquement `model:local-stub` (le seul provider qui réussit de façon
-fiable dans ce bac à sable) — vérifié par exécution réelle :
+fiable dans l'environnement de développement) — vérifié par exécution réelle :
 `routing success=False error=all_providers_failed` pendant que c'est
 engagé, une ressource sans rapport reste autorisée
 (`allowed=True`), puis après `Resume`, routage à nouveau réussi vers
@@ -1747,7 +1746,7 @@ hérite de son autorisation par scope sans ré-implémenter de policy gating
 : un scope sans grant contribue silencieusement zéro événement, jamais
 une exception.
 
-**Vérifié par exécution réelle dans ce bac à sable** : 4 nouveaux tests
+**Vérifié par exécution réelle dans l'environnement de développement** : 4 nouveaux tests
 dans `Auren.Memory.Tests` (34/34 -> **38/38**) — classification/résumé
 corrects sur un mélange réel des 4 types, tri du plus récent au plus
 ancien + filtre `SinceUtc`, filtre texte + `MaxResults`, refus silencieux
@@ -1799,7 +1798,7 @@ ce projet : une méthode `AttachPluginRegistry` appelée après coup,
 optionnelle, sans effet tant qu'elle n'est jamais appelée — vérifié par
 un test dédié (`TestPluginRegistryDoesNotChangeBehaviorWhenNeverAttached`).
 
-**Vérifié par exécution réelle dans ce bac à sable** : 5 nouveaux tests
+**Vérifié par exécution réelle dans l'environnement de développement** : 5 nouveaux tests
 dans `Auren.Contracts.Tests` (vérifiés 120/120 verts en isolant
 temporairement le test Ollama pré-existant, restauré à l'identique
 après) : nominal (register/list/enable/disable), application réelle via
@@ -1816,8 +1815,7 @@ grant déjà posé (`allowed=False`), autorisé après `Register`
 toujours 9/10 (même échec pré-existant `Auren.Contracts.Tests`).
 
 Dernière capacité de la liste proposée le 2026-10-16/19 (248, 171/172,
-178, 185-188, 301/302, 165, 227) — toutes livrées et vérifiées dans ce
-bac à sable. Prochaine liste à établir.
+178, 185-188, 301/302, 165, 227) — toutes livrées et vérifiées dans l'environnement de développement. Prochaine liste à établir.
 
 ## Mise à jour : 034-051 (voix — STT whisper.cpp + TTS Piper)
 
@@ -1834,7 +1832,7 @@ src/Auren.Audio/WhisperSttEngine.cs / PiperTtsEngine.cs   les deux wrappers
 tests/Auren.Audio.Tests/       nouvelle, 10e suite d'acceptance
 ```
 
-**Binaires réellement compilés/téléchargés dans ce bac à sable, pas
+**Binaires réellement compilés/téléchargés dans l'environnement de développement, pas
 supposés présents** : whisper.cpp cloné et compilé avec cmake (cmake
 lui-même absent du système, installé via pip dans un venv dédié — `gcc`/
 `g++`/`make`/`git` étaient déjà là) ; modèle `ggml-base.bin` (147 Mo)
@@ -1862,7 +1860,7 @@ Binaire/modèle absent ⇒ `stt_not_configured`/`tts_not_configured`
 honnête (même "guide me" pattern qu'`AnthropicCloudProvider` sans clé
 API), jamais une exception qui remonte jusqu'à l'appelant.
 
-**Vérifié par exécution réelle dans ce bac à sable** : `dotnet build
+**Vérifié par exécution réelle dans l'environnement de développement** : `dotnet build
 Auren.sln` 0 warning/0 erreur. `Auren.Audio.Tests` (nouveau) 6/6 —
 synthèse réelle produisant un WAV RIFF/WAVE non vide, refus texte vide,
 refus binaire absent, aller-retour réel texte→parole→texte (whisper.cpp
@@ -1878,7 +1876,7 @@ success=True result={"text":"Bonjour, je suis Orène."}`.
 pré-existant `Auren.Contracts.Tests`, rien de cassé ailleurs).
 
 **Hors de portée ici** : capture micro et lecture haut-parleur en direct
-(pas de matériel dans ce bac à sable) ; whisper.cpp compilé et Piper
+(pas de matériel dans l'environnement de développement) ; whisper.cpp compilé et Piper
 téléchargé sous Windows (les binaires Linux d'ici sont inutilisables là-
 bas) — instructions pas-à-pas ajoutées à `docs/setup-manual.md`
 section 2.1 pour que l'utilisateur confirme la même chose chez lui.

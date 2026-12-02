@@ -303,7 +303,7 @@ static (ShortTermMemoryStore Store, EpisodicMemoryStore Episodic, SqliteDatabase
     // Close the connection before reading the raw file: on Windows, SQLite's
     // own file lock on memory.db conflicts with a second, independent handle
     // opened by File.ReadAllText (Linux's advisory locking lets both coexist,
-    // which is why this never surfaced in the sandbox).
+    // which is why this never surfaced in the Linux dev environment).
     db.Dispose();
 
     var rawMemoryDbBytes = File.ReadAllText(Path.Combine(dir, "memory.db"));

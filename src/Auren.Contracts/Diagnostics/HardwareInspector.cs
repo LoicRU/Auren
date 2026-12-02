@@ -24,8 +24,7 @@ public sealed record BenchmarkResult
 /// Capability 032, "Détection et benchmark du matériel" — every number
 /// here is measured on the machine this actually runs on, not asserted.
 /// Cross-platform on purpose (Environment/RuntimeInformation/DriveInfo/GC
-/// APIs, not /proc parsing) since AUREN targets Windows first but this
-/// sandbox is Linux — the same code path must produce honest numbers on
+/// APIs, not /proc parsing) since AUREN targets Windows first but this dev environment is Linux — the same code path must produce honest numbers on
 /// either.
 /// </summary>
 public static class HardwareInspector

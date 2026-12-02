@@ -1,8 +1,7 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
 **Version : v3.35** · **Tests : 10/11 suites vertes** (seul échec :
-`Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
-sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
+`Auren.Contracts.Tests`, problème pré-existant propre à l'environnement de développement, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
 ~96 / 326 (~29 %) + 119-130 (Google) confirmé en conditions 100% réelles
 sur une vraie machine + 083-096, le groupe Windows natif complet (y compris 089
 volume par application, maintenant confirmé lui aussi, voir section
@@ -16,7 +15,7 @@ toute la liste proposée le 2026-10-19 livrée et confirmée en conditions
 100% réelles sur une vraie machine Windows le même jour (9/9 suites
 vertes hors l'échec pré-existant, Platform Support Matrix 16/16) + **034-051
 (voix : STT whisper.cpp + TTS Piper), moteurs faits et confirmés par
-exécution réelle dans ce bac à sable (pas encore testés sur Windows ni
+exécution réelle dans l'environnement de développement (pas encore testés sur Windows ni
 avec un vrai micro/haut-parleur), voir section dédiée**.
 086-092, 095/096, et désormais **083-085 (capture d'écran, OCR, arbre
 d'accessibilité)** tous confirmés en conditions 100% réelles sur une vraie machine Windows le 2026-10-16 — capture plein écran
@@ -52,7 +51,7 @@ Détail historique, bugs et décisions : voir `docs/JOURNAL.md`.
 ## Testé sur une vraie machine (machine réelle)
 - Ollama local (palier `local-ollama`) : OK
 - UI d'onboarding (Preview → Execute → Receipt → Undo) : OK
-- Palette de commandes (Ctrl+K), paramètres (Kill Switch), accueil adaptatif : vérifiés par `curl` réel dans ce bac à sable ; reste à confirmer en navigateur réel sur une vraie machine (clavier/lecteur d'écran)
+- Palette de commandes (Ctrl+K), paramètres (Kill Switch), accueil adaptatif : vérifiés par `curl` réel dans l'environnement de développement ; reste à confirmer en navigateur réel sur une vraie machine (clavier/lecteur d'écran)
 - **Email/calendrier Google (119-130), 2026-10-16** : test 100% réel sur une vraie machine. Problème rencontré et résolu en cours de route : Google renvoyait
   `invalid_scope` tant que son compte n'était pas ajouté manuellement à la
   liste "Utilisateurs tests" de l'écran de consentement OAuth (statut
@@ -65,14 +64,14 @@ Détail historique, bugs et décisions : voir `docs/JOURNAL.md`.
   encore testé — OAuth app pas encore créée côté utilisateur, reste optionnel.
 - **Windows natif (086-092), 2026-10-16, test 100% réel sur une vraie machine Windows.** Premier run sur une machine Windows jamais
   touchée par ce code — a mis au jour 4 vrais bugs de portabilité
-  (jamais visibles dans ce bac à sable Linux, voir section dédiée
+  (jamais visibles dans l'environnement de développement Linux, voir section dédiée
   ci-dessous pour le détail), tous corrigés et reconfirmés avant que ça
   tourne enfin de bout en bout :
   `active window: success=True title="Windows PowerShell"
   process=WindowsTerminal`, `real window list: success=True count=151`,
   `real monitor list: success=True count=1`,
   `real master volume: success=True level=0.04 muted=False` (089, la
-  seule partie totalement invérifiable depuis ce bac à sable — a
+  seule partie totalement invérifiable depuis l'environnement de développement — a
   fonctionné du premier coup), `real active power profile: success=True
   profile=Work`, `real open+terminate round-trip: success=True
   forced=True`. Les 7 capacités 086-092 sont maintenant confirmées en
@@ -90,7 +89,7 @@ Détail historique, bugs et décisions : voir `docs/JOURNAL.md`.
 ## Bloqué (honnêtement hors de portée sans aide)
 | Bloc | Pourquoi |
 |---|---|
-| Audio / voix (034-051), capture micro et lecture haut-parleur en direct uniquement | moteurs STT/whisper.cpp et TTS/Piper faits et confirmés réels (voir section dédiée) ; seuls le micro et le haut-parleur manquent dans ce bac à sable |
+| Audio / voix (034-051), capture micro et lecture haut-parleur en direct uniquement | moteurs STT/whisper.cpp et TTS/Piper faits et confirmés réels (voir section dédiée) ; seuls le micro et le haut-parleur manquent dans l'environnement de développement |
 | Windows natif, volume par application | 083-096 faits (voir section dédiée) ; reste seulement le volume par application (pas seulement global, 089) |
 | Navigateur automatisé (104-110) | pas de paquet d'automatisation |
 | Analyse de code AST (116, 118) | demande Roslyn (NuGet bloqué ici) |
@@ -99,7 +98,7 @@ Détail historique, bugs et décisions : voir `docs/JOURNAL.md`.
 
 **Nouveau constat d'environnement (2026-10-13, ce run) :** deux tests de
 `Auren.DevTools.Tests` (`build diagnostics nominal` et
-`...refusal-analog`) échouent dans ce bac à sable précis — ils compilent
+`...refusal-analog`) échouent dans cet environnement de développement précis — ils compilent
 un vrai mini-projet .csproj jetable dans `/tmp`, et sa restauration NuGet
 échoue (`NU1101 Microsoft.NETCore.App.Ref introuvable dans
 /usr/lib/dotnet/library-packs`) alors que les packs existent réellement
@@ -107,7 +106,7 @@ sous `/usr/lib/dotnet/packs/`. Confirmé indépendant de ce qui a été
 livré ici (`git status` : aucun fichier sous `Auren.DevTools` touché).
 Pas encore confirmé pré-existant via `git stash` comme le bug Ollama —
 à vérifier si ça persiste dans une future session avant de le traiter
-comme un fait durable du bac à sable.
+comme un fait durable de l'environnement de développement.
 
 ## Prochaines étapes (par ordre)
 1. **Email/calendrier Google (119-130)** : fait et confirmé en
@@ -122,8 +121,7 @@ comme un fait durable du bac à sable.
    manuellement si l'utilisateur le souhaite un jour.
 3. **Capacités 140-326** : manuel fourni par l'utilisateur le 2026-10-16
    (`manuel_140-326/`, hors de ce dépôt). Triage complet fait (fork
-   dédié) : ~100-110 des 187 capacités sont réalisables dans ce bac à
-   sable. **325/322 (Platform Support Matrix), 248 (config versioning),
+   dédié) : ~100-110 des 187 capacités sont réalisables dans l'environnement de développement. **325/322 (Platform Support Matrix), 248 (config versioning),
    171/172 (Storage Map + doublons), 178 (Personal CRM), 185-188
    (stats/dashboards), 301/302 (kill switch plugin/modèle), 165 (timeline
    sémantique) et 227 (plugin registry local) toutes livrées** (voir
@@ -172,7 +170,7 @@ mémoire non spécifié, le second suppose une boucle multi-tours qui
 n'existe pas encore.
 
 **Bug pré-existant, hors périmètre, non corrigé** : `OllamaProvider`
-plante sur un cas de cancellation réseau propre à ce bac à sable
+plante sur un cas de cancellation réseau propre à l'environnement de développement
 (connexion à un port fermé qui expire au lieu d'être refusée) —
 confirmé pré-existant via `git stash`.
 
@@ -198,7 +196,7 @@ est fait pour ce premier passage. Le contrôle par application
 `ISimpleAudioVolume`) ajouterait trois interfaces COM de plus, donc trois
 fois plus de risque d'erreur d'ordre de vtable — et contrairement au
 reste de ce projet, **rien dans `MasterVolumeInterop` n'est vérifiable
-dans ce bac à sable Linux**, même pas le chemin `platform_not_supported`
+dans l'environnement de développement Linux**, même pas le chemin `platform_not_supported`
 ne prouve que le chemin Windows réel fonctionne (les GUIDs et l'ordre des
 méthodes COM viennent de mémoire des en-têtes Windows, jamais exécutés
 ici). Priorité : confirmer sur une vraie machine que `GetMasterVolume`/
@@ -222,7 +220,7 @@ le contrôle par application.
 - `ProcessControl` (partagé par 087 fermeture et 092 arrêt) : contrairement
   au reste de ce projet, **pas** réservé à Windows — `System.Diagnostics.
   Process` est réellement cross-platform dans .NET, donc testé pour de
-  vrai dans ce bac à sable Linux (vrai process lancé, listé, terminé),
+  vrai dans l'environnement de développement Linux (vrai process lancé, listé, terminé),
   pas seulement vérifié via un chemin `platform_not_supported`. "Arrêt
   sécurisé" = `CloseMainWindow` gracieux d'abord, `Kill` forcé seulement
   si demandé explicitement — jamais l'inverse ; testé explicitement
@@ -247,8 +245,7 @@ le contrôle par application.
 - Sur système non-Windows, toutes les méthodes purement Win32/COM
   (fenêtre active, focus, fenêtres/écrans, volume, alimentation)
   retournent un échec honnête `platform_not_supported` plutôt que de
-  planter ou prétendre avoir réussi — vérifié par exécution réelle dans
-  ce bac à sable pour 086/087/091 et, nouveau dans ce lot, pour
+  planter ou prétendre avoir réussi — vérifié par exécution réelle dans l'environnement de développement pour 086/087/091 et, nouveau dans ce lot, pour
   088/089/090 aussi : `real window list: success=False ...
   platform_not_supported`, `real monitor list: success=False ...`, `real
   master volume: success=False ...`, `real active power profile:
@@ -267,8 +264,7 @@ le contrôle par application.
 
 **Confirmé en conditions 100% réelles sur une vraie machine le 2026-10-16** (voir
 aussi "Testé sur une vraie machine" plus haut) : `active window`, `window list`,
-`monitor list`, `master volume` (089, invérifiable depuis ce bac à
-sable) et `active power profile` fonctionnent tous réellement sur
+`monitor list`, `master volume` (089, invérifiable depuis l'environnement de développement) et `active power profile` fonctionnent tous réellement sur
 Windows. Les actions d'écriture (`Lock`/`Sleep`/`Restart`/`Shutdown`,
 `MoveApplicationWindow`, `SetMasterVolume`/`SetMasterMute`,
 `SetPowerProfile`) restent volontairement non démontrées automatiquement
@@ -277,8 +273,7 @@ souhaite, pas via le programme de démo.
 
 ### 4 vrais bugs de portabilité trouvés pendant ce premier run Windows
 
-Le code n'avait jamais tourné sur une vraie machine Windows avant cette
-session — seulement dans ce bac à sable Linux et, pour `DpapiMasterKeyProtector`/
+Le code n'avait jamais tourné sur une vraie machine Windows avant cette itération — seulement dans l'environnement de développement Linux et, pour `DpapiMasterKeyProtector`/
 chemins Windows en général, jamais exécuté du tout. Quatre bugs réels,
 invisibles ici, ont été trouvés et corrigés en suivant l'utilisateur pas à pas :
 
@@ -293,7 +288,7 @@ invisibles ici, ont été trouvés et corrigés en suivant l'utilisateur pas à 
    Windows depuis la version 10 1809 (System32, ABI-compatible).
 3. **Dossier `secrets/` jamais créé** — `Directory.CreateDirectory(secretsDir)`
    manquait dans `Program.cs`, contrairement à `memoryDir` juste en
-   dessous. Masqué dans ce bac à sable parce que le dossier existait
+   dessous. Masqué dans l'environnement de développement parce que le dossier existait
    déjà depuis des dizaines de runs précédents partageant le même
    `bin/` — jamais un vrai run à froid avant celui de l'utilisateur.
 4. **Exécutable enfant sans extension `.exe`** — `ChildExe()` construisait
@@ -307,8 +302,7 @@ compilé avec `"Une stratégie de contrôle d'application a bloqué ce
 fichier"` — l'utilisateur l'a désactivé dans les paramètres Windows, rien côté
 code à corriger pour ça.
 
-Chaque fix a été revérifié par la suite d'acceptance complète dans ce
-bac à sable (toujours 9/10, même échec pré-existant) avant d'être
+Chaque fix a été revérifié par la suite d'acceptance complète dans l'environnement de développement (toujours 9/10, même échec pré-existant) avant d'être
 confirmé sur une vraie machine.
 
 ### 093-096 — Privilege Broker, Windows Hello, Secure Desktop, multi-session (2026-10-16)
@@ -317,7 +311,7 @@ Complète le groupe Windows natif à l'exception de la vision écran
 (083-085, traitée séparément). 27/27 tests `Auren.Windows.Tests` (8
 nouveaux). Démo automatique dans `Program.cs` limitée aux actions en
 lecture seule (095/096, vérifiées honnêtement en `platform_not_supported`
-dans ce bac à sable) — **jamais** d'appel automatique à `RunElevated`
+dans l'environnement de développement) — **jamais** d'appel automatique à `RunElevated`
 (093, déclencherait un vrai prompt UAC) ni
 `RequestSensitiveActionVerification` (094, déclencherait une vraie
 demande Windows Hello bloquante), même règle que `send_email`/
@@ -478,7 +472,7 @@ Complète 089 (le volume global, voir plus haut, étant confirmé réel sur une 
   même règle que `SetMasterVolume`/`SetMasterMute`.
 - 40/40 tests `Auren.Windows.Tests` (2 nouveaux : dégradation honnête +
   refus de policy, même limite que le volume global — rien ici n'est
-  vérifiable dans ce bac à sable Linux, vtables/GUIDs viennent de
+  vérifiable dans l'environnement de développement Linux, vtables/GUIDs viennent de
   mémoire des en-têtes Windows).
 
 **Confirmé en conditions 100% réelles sur une vraie machine le 2026-10-16** (run
@@ -511,7 +505,7 @@ transcrite à la main dans ce fichier après chaque run de l'utilisateur.
 - `Auren.AcceptanceRunner` écrit `platform-support-matrix.json` à chaque
   run, à côté d'`acceptance-report.json`.
 
-**Vérifié par exécution réelle dans ce bac à sable** : `Auren.Windows.Tests`
+**Vérifié par exécution réelle dans l'environnement de développement** : `Auren.Windows.Tests`
 40/40 → **44/44** (4 nouveaux tests). Suite complète toujours 9/10 (même
 échec pré-existant `Auren.Contracts.Tests`). `platform-support-matrix.json`
 généré : `3/16 entries supported` sur ce Linux — exactement les trois
@@ -523,7 +517,7 @@ vraie machine Windows (`Microsoft Windows 10.0.26300`).
 ### 5 bugs de portabilité réels trouvés en confirmant 325/322 sur Windows (2026-10-19)
 
 Tous dans les harnais de test (jamais dans le code produit), tous
-invisibles dans ce bac à sable Linux, tous revérifiés verts ici après
+invisibles dans l'environnement de développement Linux, tous revérifiés verts ici après
 correction avant d'être reconfirmés sur une vraie machine :
 
 1. **`Auren.Core.Tests`** : son propre helper `ChildExe()` (dupliqué de
@@ -589,7 +583,7 @@ nouveau cassé).
 lancer `dotnet run --project src/Auren.Core` sur sa machine, ouvrir
 l'URL imprimée dans un vrai navigateur, se connecter avec son compte
 Google, et coller le code reçu — c'est la seule étape qui ne peut pas
-être faite depuis ce bac à sable (pas de navigateur réel ici).
+être faite depuis l'environnement de développement (pas de navigateur réel ici).
 
 - `IOAuthProvider` (interface commune) + `GoogleOAuthProvider` +
   `MicrosoftOAuthProvider` : vrais appels HTTP vers les endpoints OAuth2
@@ -650,7 +644,7 @@ chargement, l'élément restait visuellement affiché. Corrigé en ajoutant
 `src/Auren.Onboarding/wwwroot/style.css`. Vérifié en relançant le vrai
 serveur ASP.NET Core de `Auren.Onboarding` et en confirmant par `curl`
 que le CSS corrigé est bien servi — pas de test automatisé navigateur
-possible ici (hors de portée du bac à sable, voir plus haut).
+possible ici (hors de portée de l'environnement de développement, voir plus haut).
 
 ## Voix/audio — 034-051 (2026-10-19, moteurs réels dans `Auren.Audio`)
 
@@ -668,7 +662,7 @@ src/Auren.Audio/Program.cs                                   actions "transcribe
 tests/Auren.Audio.Tests/                                     10e suite, 6/6 tests réels
 ```
 
-**Binaires compilés/téléchargés pour de vrai dans ce bac à sable** :
+**Binaires compilés/téléchargés pour de vrai dans l'environnement de développement** :
 whisper.cpp cloné et compilé via cmake (cmake lui-même installé via pip
 dans un venv, absent du système) — modèle `ggml-base.bin` (147 Mo,
 Hugging Face). Piper : binaire Linux x86_64 prébuilt (release GitHub) +
@@ -692,7 +686,7 @@ honnête `stt_not_configured`/`tts_not_configured` si binaire/modèle
 absent (ex. machine Windows réelle avant qu'il installe `vendor/`) —
 jamais une exception.
 
-**Vérifié par exécution réelle dans ce bac à sable** : `dotnet build
+**Vérifié par exécution réelle dans l'environnement de développement** : `dotnet build
 Auren.sln` 0 warning/0 erreur. `Auren.Audio.Tests` (nouveau, 6/6) :
 synthèse réelle (vrai WAV RIFF/WAVE non vide), refus texte vide, refus
 binaire absent, aller-retour réel texte→parole→texte (whisper.cpp
@@ -708,7 +702,7 @@ complète : **10/11** (nouvelle 10e suite verte, même échec pré-existant
 `Auren.Contracts.Tests`, rien de cassé ailleurs).
 
 **Hors de portée ici, à confirmer sur une vraie machine** : capture micro et lecture
-haut-parleur en direct (pas de matériel dans ce bac à sable) ; whisper.cpp
+haut-parleur en direct (pas de matériel dans l'environnement de développement) ; whisper.cpp
 compilé et Piper téléchargé sous Windows (binaires Linux inutilisables
 là-bas, `vendor/` jamais committé par design).
 
@@ -726,7 +720,7 @@ là-bas, `vendor/` jamais committé par design).
   reste optionnel (même marche à suivre, voir `docs/setup-manual.md`)
   si l'utilisateur veut aussi connecter un compte Microsoft.
 - **Voix/audio (034-051)** : moteurs STT (whisper.cpp) et TTS (Piper)
-  faits, câblés, confirmés en exécution réelle dans ce bac à sable (voir
+  faits, câblés, confirmés en exécution réelle dans l'environnement de développement (voir
   section dédiée). Reste côté utilisateur : compiler whisper.cpp + télécharger
   Piper sous Windows (`vendor/`, jamais committé — voir
   `docs/setup-manual.md`, section 2) pour confirmer la même chose

@@ -112,8 +112,7 @@ public sealed class ResilientExecutor(CircuitBreaker circuitBreaker, StructuredL
     // AnthropicCloudProvider/UnconfiguredCloudProvider) added here —
     // confirmed by reading both providers that produce it deterministic
     // and never transient: credentials don't appear between attempt 1
-    // and attempt 2 milliseconds later. Observed for real in this
-    // session's own demo run (`dotnet run --project src/Auren.Core`):
+    // and attempt 2 milliseconds later. Observed in a real demo run (`dotnet run --project src/Auren.Core`):
     // "Attempt 1/2... Attempt 2/2... failed: provider_not_configured"
     // for cloud-premium, twice, every time it's eligible but unconfigured.
     private static readonly string[] NonRetryablePrefixes =

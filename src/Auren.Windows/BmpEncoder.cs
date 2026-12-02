@@ -8,7 +8,7 @@ namespace Auren.Windows;
 /// n'a rien de spécifique à Windows (pur calcul sur un buffer de pixels
 /// déjà en mémoire, aucun appel P/Invoke) — même raisonnement que
 /// <see cref="ProcessControl"/> et <see cref="ScreenPrivacyGuard"/> —
-/// donc testée pour de vrai dans ce bac à sable Linux.
+/// donc testée pour de vrai dans l'environnement de développement Linux.
 /// </summary>
 internal static class BmpEncoder
 {

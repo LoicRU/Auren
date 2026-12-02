@@ -70,7 +70,7 @@ else
 
 // Capacité 325 (Cross-platform Acceptance Harness) / 322 (Platform
 // Support Matrix) : le même registre déclaratif tourne tel quel ici,
-// qu'on soit sur ce bac à sable Linux ou sur une vraie machine Windows —
+// qu'on soit dans l'environnement de développement Linux ou sur une vraie machine Windows —
 // jamais transcrit à la main dans STATUS.md. Un seul adapter existe
 // aujourd'hui (Windows, 309) ; macOS/Linux/Android/iOS (310-313)
 // n'existent pas, donc n'apparaissent pas dans le rapport.

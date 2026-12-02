@@ -9,7 +9,7 @@ namespace Auren.Windows;
 /// (IAudioSessionManager2 / IAudioSessionEnumerator / ISimpleAudioVolume)
 /// ajoute trois interfaces COM de plus, donc trois fois plus de risque
 /// d'erreur d'ordre de vtable, et contrairement au reste de ce projet,
-/// RIEN ici n'est vérifiable dans ce bac à sable Linux, même pas le
+/// RIEN ici n'est vérifiable dans l'environnement de développement Linux, même pas le
 /// chemin platform_not_supported ne prouve que le chemin Windows réel
 /// fonctionne. À ajouter une fois le volume global confirmé sur une vraie machine.
 ///
@@ -20,7 +20,7 @@ namespace Auren.Windows;
 /// le Nième membre d'une interface [ComImport] au Nième slot de vtable
 /// (après les 3 slots IUnknown, gérés automatiquement), donc l'ordre doit
 /// être exact même pour les méthodes non utilisées. Pas de NuGet (NAudio
-/// etc.) — ce bac à sable n'y a pas accès.
+/// etc.) — l'environnement de développement n'y a pas accès.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class MasterVolumeInterop

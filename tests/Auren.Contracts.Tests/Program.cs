@@ -2613,7 +2613,7 @@ async Task<(bool, string)> TestModelRouterNominalRoutesByPriority()
 }
 
 /// <summary>
-/// Found on a real user's machine, not in this sandbox: with a real
+/// Found on a real user's machine, not in this Linux dev environment: with a real
 /// Ollama provider added alongside the always-available local stub, both
 /// tied at zero cost, Cost-priority routing picked the stub every time —
 /// not because it was better, but because it happened to be registered
@@ -3300,7 +3300,7 @@ async Task<(bool, string)> TestOllamaProviderParsesRealResponseShape()
 async Task<(bool, string)> TestOllamaProviderReportsUnreachableClearly()
 {
     // A genuinely real connection failure — nothing is listening on this
-    // port in this sandbox (Ollama isn't installed here), so this
+    // port in this Linux dev environment (Ollama isn't installed here), so this
     // exercises the actual HttpRequestException path, not a simulation.
     using var httpClient = new HttpClient();
     var provider = new OllamaProvider(httpClient, "llama3", baseUrl: "http://localhost:19999");

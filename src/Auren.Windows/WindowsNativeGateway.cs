@@ -18,7 +18,7 @@ namespace Auren.Windows;
 /// Reste à faire (voir STATUS.md) : volume par application (089, pas
 /// seulement global).
 ///
-/// Sur un système non-Windows (ce bac à sable), les méthodes qui dépendent
+/// Sur un système non-Windows (l'environnement de développement), les méthodes qui dépendent
 /// de Win32/COM/WinRT pur retournent un échec honnête
 /// platform_not_supported plutôt que de planter ou de prétendre avoir
 /// réussi. Lister/fermer/terminer un processus repose sur
@@ -51,7 +51,7 @@ public sealed class WindowsNativeGateway
     /// will genuinely try to resolve user32.dll/powrprof.dll/advapi32.dll
     /// and throw DllNotFoundException, uncaught. Only ever pass true here
     /// when actually running on Windows (e.g. to bypass a CI runner's own
-    /// OS detection); tests on this Linux sandbox must only exercise
+    /// OS detection); tests on this Linux dev environment must only exercise
     /// false or the default.
     /// </param>
     public WindowsNativeGateway(PolicyEngine policy, AuditLog auditLog, bool? isWindowsOverride = null)

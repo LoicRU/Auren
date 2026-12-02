@@ -10,7 +10,7 @@ using Auren.Files;
 // state indicators (never decorative fakes), and a Preview -> Execute ->
 // Receipt -> Undo flow for anything sensitive. Built as a small ASP.NET
 // Core app rather than WPF/WinForms so the exact same code runs and is
-// testable on Linux (this sandbox) and Windows (the user's own machine)
+// testable on Linux (this Linux dev environment) and Windows (the user's own machine)
 // — no NuGet package needed either way, since ASP.NET Core ships with
 // the .NET SDK.
 //

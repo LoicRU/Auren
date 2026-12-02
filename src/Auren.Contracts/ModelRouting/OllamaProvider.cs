@@ -10,11 +10,11 @@ namespace Auren.Contracts.ModelRouting;
 /// the machine it's installed on, no cloud round-trip. This is the
 /// honest way to build capability 063's "petit modèle/logique locale"
 /// tier: not a fake local model (that would misrepresent what's
-/// happening), and not something this sandbox can run either — it has
+/// happening), and not something this Linux dev environment can run either — it has
 /// no GPU, no downloaded model weights, and no Ollama installation. The
 /// code is real and complete; running it for real requires Ollama
 /// installed on whoever's machine calls it, which in practice means the
-/// user's own computer, not this development sandbox.
+/// user's own computer, not this development environment.
 /// </summary>
 public sealed class OllamaProvider : IModelProvider
 {

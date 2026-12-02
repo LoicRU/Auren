@@ -11,8 +11,7 @@ namespace Auren.Windows;
 ///
 /// Contrairement au reste de ce projet, cette classe n'est pas réservée
 /// à Windows : System.Diagnostics.Process est réellement cross-platform
-/// dans .NET, donc son comportement est testé pour de vrai dans ce bac à
-/// sable Linux (process réel lancé, listé, terminé), pas seulement vérifié
+/// dans .NET, donc son comportement est testé pour de vrai dans l'environnement de développement Linux (process réel lancé, listé, terminé), pas seulement vérifié
 /// via un chemin "platform_not_supported".
 /// </summary>
 internal static class ProcessControl

@@ -6,7 +6,7 @@ namespace Auren.EmailCalendar;
 /// <summary>
 /// Flot OAuth2 "authorization code" réel de Google (Gmail + Google
 /// Calendar partagent le même endpoint de token). Pas de SDK Google
-/// (NuGet bloqué dans ce bac à sable) — endpoints REST documentés
+/// (NuGet bloqué dans l'environnement de développement) — endpoints REST documentés
 /// publiquement, HttpClient + System.Text.Json suffisent, même approche
 /// que <c>AnthropicCloudProvider</c>.
 ///

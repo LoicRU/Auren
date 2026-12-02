@@ -136,7 +136,7 @@ async Task<(bool, string)> TestStatusReturnsRealHardwareFields(HttpClient http)
 }
 
 /// <summary>
-/// Found on a real user's machine, not in this sandbox: `dotnet build`
+/// Found on a real user's machine, not in this Linux dev environment: `dotnet build`
 /// alone left wwwroot entirely missing from the output directory (it
 /// only gets copied to a PUBLISH output, or resolved via a static-web-
 /// assets manifest that direct DLL execution doesn't reliably use) — the
