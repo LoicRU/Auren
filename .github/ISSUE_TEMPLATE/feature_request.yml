@@ -1,0 +1,27 @@
+name: Capability / feature proposal
+description: Propose or pick up a capability from the roadmap, or suggest something new
+labels: ["enhancement"]
+body:
+  - type: input
+    id: capability
+    attributes:
+      label: Capability number
+      description: From ROADMAP.md, if it is there. Leave empty for a new idea.
+      placeholder: "e.g. 173"
+  - type: textarea
+    id: goal
+    attributes:
+      label: What it should do
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Proposed approach
+      description: Which project(s) it touches, and how it goes through the Policy Engine and audit log.
+  - type: checkboxes
+    id: willing
+    attributes:
+      label: Contribution
+      options:
+        - label: I'd like to implement this myself

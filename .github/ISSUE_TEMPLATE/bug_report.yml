@@ -1,0 +1,38 @@
+name: Bug report
+description: Something doesn't work as documented
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. dotnet run --project ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Relevant output
+      description: Logs or test output. Remove any API key, token or personal data first.
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "Windows 11 / Ubuntu 24.04, .NET SDK 8.0.x"
+    validations:
+      required: true
+  - type: input
+    id: capability
+    attributes:
+      label: Capability number (if known)
+      placeholder: "e.g. 070"
