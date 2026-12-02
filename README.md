@@ -1,10 +1,19 @@
 # AUREN
 
-A local-first personal assistant core, written in C# / .NET 8, built
-security-first: every tool call and model call goes through a central
-policy engine and an audit log, secrets are encrypted at rest, and a kill
-switch or an "emergency freeze" (zero-cloud mode) can cut everything off
-at any time.
+**A local-first, security-first personal AI assistant core for .NET 8.**
+
+![.NET 8](https://img.shields.io/badge/.NET-8.0-512BD4)
+![C#](https://img.shields.io/badge/language-C%23-239120)
+![Dependencies](https://img.shields.io/badge/NuGet%20dependencies-0-brightgreen)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+AUREN runs on your machine and keeps you in control. Every tool call and
+model call goes through a central policy engine and an audit log, secrets
+are encrypted at rest, and a kill switch or an "emergency freeze"
+(zero-cloud mode) can cut everything off at any time. It routes between
+local models (Ollama) and cloud models (Anthropic), remembers context
+across sessions, manages your files, email and calendar, and controls
+Windows natively, all without a single NuGet dependency.
 
 AUREN is built capability by capability from a 326-item design manual
 (not included here). Roughly 30 % of those capabilities are implemented,
