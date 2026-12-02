@@ -1,6 +1,6 @@
 # AUREN — STATUS (mis à jour à chaque livraison)
 
-**Version : v3.34** · **Tests : 10/11 suites vertes** (seul échec :
+**Version : v3.35** · **Tests : 10/11 suites vertes** (seul échec :
 `Auren.Contracts.Tests`, problème d'environnement pré-existant du bac à
 sable, pas une régression — voir "Bloqué" ci-dessous) · **Capacités :
 ~96 / 326 (~29 %) + 119-130 (Google) confirmé en conditions 100% réelles
