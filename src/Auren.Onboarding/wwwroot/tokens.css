@@ -1,0 +1,76 @@
+/* Design tokens — palette "Terre cuite", clair par défaut, sombre via
+   prefers-color-scheme (ou data-theme="dark" explicite). Toute couleur
+   dans style.css doit venir d'ici ; aucune couleur en dur ailleurs. */
+
+:root {
+  color-scheme: light dark;
+
+  --bg: #F5F4EE;
+  --surface: #FFFFFF;
+  --text: #1F1E1D;
+  --text-secondary: #6B6A64;
+  --border: #E3DFD3;
+  --border-strong: #CFCABB;
+  --accent: #BD5A39;
+  --accent-hover: #A84E30;
+  --on-accent: #FFFFFF;
+  --accent-tint: #F3DFD5;
+  --accent-text: #7A3320;
+  --danger: #A32D2D;
+  --danger-bg: #FCEBEB;
+  --success: #3B6D11;
+  --success-bg: #EAF3DE;
+  --warning: #854F0B;
+  --warning-bg: #FAEEDA;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-voice: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  --radius: 8px;
+  --radius-card: 12px;
+  --gap-sm: 8px;
+  --gap-md: 16px;
+  --gap-lg: 24px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1F1E1C;
+    --surface: #2A2825;
+    --text: #F1EEE6;
+    --text-secondary: #A19D91;
+    --border: #3A3732;
+    --border-strong: #4D4A43;
+    --accent: #D97757;
+    --accent-hover: #E58A6B;
+    --on-accent: #1F1E1C;
+    --accent-tint: #4A2E24;
+    --accent-text: #F2C3B0;
+    --danger: #F09595;
+    --danger-bg: #501313;
+    --success: #97C459;
+    --success-bg: #173404;
+    --warning: #EF9F27;
+    --warning-bg: #412402;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #1F1E1C;
+  --surface: #2A2825;
+  --text: #F1EEE6;
+  --text-secondary: #A19D91;
+  --border: #3A3732;
+  --border-strong: #4D4A43;
+  --accent: #D97757;
+  --accent-hover: #E58A6B;
+  --on-accent: #1F1E1C;
+  --accent-tint: #4A2E24;
+  --accent-text: #F2C3B0;
+  --danger: #F09595;
+  --danger-bg: #501313;
+  --success: #97C459;
+  --success-bg: #173404;
+  --warning: #EF9F27;
+  --warning-bg: #412402;
+}
