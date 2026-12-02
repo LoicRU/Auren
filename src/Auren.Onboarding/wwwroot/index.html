@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>AUREN — Bienvenue</title>
+<link rel="stylesheet" href="tokens.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -28,12 +29,12 @@
      "Listening" has no real microphone behind it in this demo and is
      always shown inactive/labeled as such — never faked as live. -->
 <section aria-label="État du système" class="state-strip">
-  <span class="state" data-state="listening" title="Aucun microphone connecté dans cette démo">🎤 Écoute (non disponible)</span>
-  <span class="state" data-state="reasoning">🤔 Réflexion</span>
-  <span class="state" data-state="acting">⚙️ Action</span>
-  <span class="state" data-state="confirming">❓ Confirmation</span>
-  <span class="state" data-state="error">⚠️ Erreur</span>
-  <span class="state" data-state="offline">📡 Hors ligne</span>
+  <span class="state" data-state="listening" title="Aucun microphone connecté dans cette démo"><span class="dot" aria-hidden="true"></span>Écoute (non disponible)</span>
+  <span class="state" data-state="reasoning"><span class="dot" aria-hidden="true"></span>Réflexion</span>
+  <span class="state" data-state="acting"><span class="dot" aria-hidden="true"></span>Action</span>
+  <span class="state" data-state="confirming"><span class="dot" aria-hidden="true"></span>Confirmation</span>
+  <span class="state" data-state="error"><span class="dot" aria-hidden="true"></span>Erreur</span>
+  <span class="state" data-state="offline"><span class="dot" aria-hidden="true"></span>Hors ligne</span>
 </section>
 <div id="live-region" aria-live="polite" class="sr-only"></div>
 
@@ -61,8 +62,9 @@
 
     <div class="actions">
       <button id="btn-preview" type="button">Prévisualiser</button>
-      <button id="btn-execute" type="button" disabled>Confirmer et exécuter</button>
+      <button id="btn-execute" type="button" class="primary" disabled aria-describedby="btn-execute-reason">Confirmer et exécuter</button>
       <button id="btn-undo" type="button">Annuler la dernière écriture</button>
+      <p id="btn-execute-reason" class="button-reason">Désactivé tant qu'aucune prévisualisation n'est prête</p>
     </div>
 
     <section aria-labelledby="diff-heading" id="diff-section" hidden>
@@ -85,8 +87,10 @@
     <p>État du Kill Switch général : <strong id="settings-killswitch-state">chargement…</strong></p>
     <p id="settings-killswitch-detail" class="hint"></p>
     <div class="actions">
-      <button id="btn-killswitch-engage" type="button">Engager le Kill Switch</button>
-      <button id="btn-killswitch-resume" type="button">Désengager le Kill Switch</button>
+      <button id="btn-killswitch-engage" type="button" aria-describedby="btn-killswitch-engage-reason">Engager le Kill Switch</button>
+      <button id="btn-killswitch-resume" type="button" aria-describedby="btn-killswitch-resume-reason">Désengager le Kill Switch</button>
+      <p id="btn-killswitch-engage-reason" class="button-reason">Désactivé : le Kill Switch est déjà engagé</p>
+      <p id="btn-killswitch-resume-reason" class="button-reason">Désactivé : le Kill Switch n'est pas engagé</p>
     </div>
   </section>
 </main>

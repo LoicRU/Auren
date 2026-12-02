@@ -1,29 +1,28 @@
-:root {
-  color-scheme: light dark;
-  --fg: #1a1a1a;
-  --bg: #ffffff;
-  --accent: #2454ff;
-  --muted: #666;
-  --border: #ccc;
-  --error: #b00020;
-  --active-bg: #d6e4ff;
-}
+/* Habillage uniquement — aucune logique, aucun id/attribut touché ici.
+   Toute couleur vient de tokens.css (aucune couleur en dur plus bas). */
 
 * { box-sizing: border-box; }
 
 body {
-  font-family: system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   max-width: 800px;
   margin: 0 auto;
-  padding: 1.5rem;
-  color: var(--fg);
+  padding: var(--gap-lg);
+  color: var(--text);
   background: var(--bg);
   line-height: 1.5;
 }
 
-header { margin-bottom: 1rem; }
+h1, h2, h3 {
+  font-family: var(--font-voice);
+  font-weight: 600;
+  color: var(--text);
+}
+
+header { margin-bottom: var(--gap-md); }
 h1 { margin-bottom: 0.1rem; }
-.subtitle { color: var(--muted); margin-top: 0; }
+.subtitle { color: var(--text-secondary); margin-top: 0; font-family: var(--font-sans); }
+.hint { color: var(--text-secondary); font-size: 0.85rem; margin-top: 0.3rem; font-family: var(--font-sans); }
 
 .sr-only {
   position: absolute;
@@ -38,17 +37,28 @@ h1 { margin-bottom: 0.1rem; }
 .state-strip {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-bottom: 1.5rem;
+  gap: var(--gap-sm);
+  margin-bottom: var(--gap-lg);
 }
 
 .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 0.3rem 0.7rem;
-  border: 1px solid var(--border);
+  border: 0.5px solid var(--border);
   border-radius: 999px;
   font-size: 0.85rem;
-  color: var(--muted);
-  background: transparent;
+  color: var(--text-secondary);
+  background: var(--surface);
+}
+
+.state .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
 }
 
 .state[data-state="listening"] {
@@ -58,101 +68,145 @@ h1 { margin-bottom: 0.1rem; }
 }
 
 .state.active {
-  background: var(--active-bg);
+  background: var(--accent-tint);
   border-color: var(--accent);
-  color: var(--fg);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
 .state[data-state="error"].active {
-  background: #fbe3e6;
-  border-color: var(--error);
-  color: var(--error);
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
-section { margin-bottom: 2rem; }
+section { margin-bottom: var(--gap-lg); }
 
 .status-grid {
   display: grid;
   grid-template-columns: max-content 1fr;
-  gap: 0.3rem 1rem;
+  gap: 0.3rem var(--gap-md);
 }
 
-.status-grid dt { color: var(--muted); }
-.status-grid dd { margin: 0; font-weight: 600; }
+.status-grid dt { color: var(--text-secondary); }
+.status-grid dd { margin: 0; font-weight: 600; color: var(--text); }
 
-label { display: block; font-weight: 600; margin-bottom: 0.3rem; }
+label { display: block; font-weight: 600; margin-bottom: 0.3rem; font-family: var(--font-sans); }
+
 textarea {
   width: 100%;
-  font-family: inherit;
+  font-family: var(--font-voice);
   font-size: 1rem;
-  padding: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  padding: 0.6rem;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
 }
-
-.hint { color: var(--muted); font-size: 0.85rem; margin-top: 0.2rem; }
 
 .actions {
   display: flex;
-  gap: 0.5rem;
-  margin: 1rem 0;
+  gap: var(--gap-sm);
+  margin: var(--gap-md) 0;
   flex-wrap: wrap;
 }
 
+/* Secondary (default) button: outline only. Exactly one button per
+   screen ever gets .primary — the single accent-filled action. */
 button {
   font: inherit;
+  font-family: var(--font-sans);
   padding: 0.6rem 1.1rem;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  background: var(--accent);
-  color: white;
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
   cursor: pointer;
 }
 
-button:disabled {
-  background: var(--border);
-  border-color: var(--border);
-  color: var(--muted);
+button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+/* Combined selector so this always wins over .primary regardless of
+   source order — a disabled button is never accent-filled. */
+button:disabled, button.primary:disabled {
+  background: transparent;
+  border: 1px dashed var(--border-strong);
+  color: var(--text-secondary);
   cursor: not-allowed;
 }
 
-button:focus-visible, textarea:focus-visible {
-  outline: 3px solid var(--accent);
+button:focus-visible, textarea:focus-visible, input:focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
+/* A disabled button's reason, written to the screen rather than only
+   implied by appearance — shown exactly while its button is actually
+   disabled (pure CSS, no script: the sibling combinator reacts to
+   :disabled directly), hidden again once the button becomes usable. */
+.button-reason {
+  display: none;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  margin: 0.2rem 0 0;
+  flex-basis: 100%;
+}
+
+#btn-execute:disabled ~ #btn-execute-reason,
+#btn-killswitch-engage:disabled ~ #btn-killswitch-engage-reason,
+#btn-killswitch-resume:disabled ~ #btn-killswitch-resume-reason {
+  display: block;
+}
+
 pre {
-  background: #f5f5f5;
-  padding: 1rem;
-  border-radius: 4px;
+  font-family: var(--font-mono);
+  background: var(--surface);
+  border: 0.5px solid var(--border);
+  padding: var(--gap-md);
+  border-radius: var(--radius);
   overflow-x: auto;
   white-space: pre-wrap;
   word-break: break-word;
+  color: var(--text);
 }
 
-@media (prefers-color-scheme: dark) {
-  pre { background: #222; }
+/* The diff preview is literally AUREN's proposed prose — the "voice"
+   content being written, not structured/technical output, hence serif
+   like the textarea it mirrors. The receipt below it is a JSON dump
+   (technical, structured), so it stays monospace like any other code. */
+#diff-output {
+  font-family: var(--font-voice);
 }
 
 kbd {
-  border: 1px solid var(--border);
-  border-radius: 3px;
+  font-family: var(--font-mono);
+  border: 0.5px solid var(--border);
+  border-radius: 4px;
   padding: 0.05rem 0.4rem;
   font-size: 0.85rem;
-  background: #f5f5f5;
-}
-
-@media (prefers-color-scheme: dark) {
-  kbd { background: #222; }
+  background: var(--surface);
 }
 
 /* Capability 133, accueil adaptatif */
 #home-banner {
-  background: var(--active-bg);
-  border: 1px solid var(--accent);
-  border-radius: 4px;
+  background: var(--accent-tint);
+  border: 0.5px solid var(--accent);
+  border-radius: var(--radius-card);
   padding: 0.8rem 1rem;
+  color: var(--accent-text);
 }
 
 #home-banner p { margin: 0; }
@@ -179,22 +233,25 @@ kbd {
 }
 
 .command-palette-box {
-  background: var(--bg);
-  color: var(--fg);
+  background: var(--surface);
+  color: var(--text);
   width: min(90vw, 480px);
-  border-radius: 8px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
+  border: 0.5px solid var(--border-strong);
+  border-radius: var(--radius-card);
   padding: 0.75rem;
 }
 
 #command-palette-input {
   width: 100%;
   font: inherit;
+  font-family: var(--font-sans);
   font-size: 1.1rem;
   padding: 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  margin-bottom: 0.5rem;
+  border: 0.5px solid var(--border);
+  border-radius: var(--radius);
+  margin-bottom: var(--gap-sm);
+  background: var(--surface);
+  color: var(--text);
 }
 
 #command-palette-list {
@@ -207,12 +264,14 @@ kbd {
 
 #command-palette-list li {
   padding: 0.5rem 0.6rem;
-  border-radius: 4px;
+  border-radius: var(--radius);
   cursor: pointer;
+  font-family: var(--font-sans);
 }
 
 #command-palette-list li.active {
-  background: var(--active-bg);
+  background: var(--accent-tint);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
