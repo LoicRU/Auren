@@ -124,11 +124,14 @@ fois par machine.
 2. **Piper** (binaire prêt à l'emploi) : télécharger l'archive de sa
    plateforme (`piper_windows_amd64.zip`, `piper_linux_x86_64.tar.gz`…)
    depuis [la release GitHub](https://github.com/rhasspy/piper/releases/tag/2023.11.14-2)
-   et l'extraire dans `vendor/piper/`, puis la voix française :
+   et l'extraire dans `vendor/piper/`, puis la voix française. La
+   révision `v1.0.0` des voix est épinglée exprès : les fichiers plus
+   récents de la branche `main` ne sont plus compatibles avec ce binaire
+   Piper (« Phonemes must be one codepoint ») :
    ```powershell
    mkdir vendor\piper-voices\fr_FR-siwis-medium
-   curl -L -o vendor\piper-voices\fr_FR-siwis-medium\fr_FR-siwis-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx
-   curl -L -o vendor\piper-voices\fr_FR-siwis-medium\fr_FR-siwis-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json
+   curl -L -o vendor\piper-voices\fr_FR-siwis-medium\fr_FR-siwis-medium.onnx https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx
+   curl -L -o vendor\piper-voices\fr_FR-siwis-medium\fr_FR-siwis-medium.onnx.json https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json
    ```
 3. Lancer `dotnet run --project tools/Auren.AcceptanceRunner` : la suite
    `Auren.Audio.Tests` passe à 6/6 quand les deux moteurs sont trouvés.

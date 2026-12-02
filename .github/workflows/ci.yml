@@ -17,6 +17,8 @@ env:
   WHISPER_VERSION: v1.9.6
   PIPER_VERSION: 2023.11.14-2
   PIPER_VOICE: fr_FR-siwis-medium
+  # Newer voice files on the main branch are incompatible with the 2023 Piper binary.
+  PIPER_VOICES_REVISION: v1.0.0
   DOTNET_CLI_TELEMETRY_OPTOUT: 1
   DOTNET_NOLOGO: 1
 
@@ -43,7 +45,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor
-          key: vendor-${{ runner.os }}-whisper-${{ env.WHISPER_VERSION }}-piper-${{ env.PIPER_VERSION }}-${{ env.PIPER_VOICE }}
+          key: vendor-${{ runner.os }}-whisper-${{ env.WHISPER_VERSION }}-piper-${{ env.PIPER_VERSION }}-${{ env.PIPER_VOICE }}-${{ env.PIPER_VOICES_REVISION }}
 
       - name: Install voice engines (Linux)
         if: runner.os == 'Linux' && steps.vendor-cache.outputs.cache-hit != 'true'
@@ -58,7 +60,7 @@ jobs:
           curl -fsSL -o whisper.cpp/models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
           curl -fsSL "https://github.com/rhasspy/piper/releases/download/$PIPER_VERSION/piper_linux_x86_64.tar.gz" | tar -xz
           mkdir -p "piper-voices/$PIPER_VOICE"
-          base="https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/$PIPER_VOICE"
+          base="https://huggingface.co/rhasspy/piper-voices/resolve/${PIPER_VOICES_REVISION}/fr/fr_FR/siwis/medium/$PIPER_VOICE"
           curl -fsSL -o "piper-voices/$PIPER_VOICE/$PIPER_VOICE.onnx" "$base.onnx"
           curl -fsSL -o "piper-voices/$PIPER_VOICE/$PIPER_VOICE.onnx.json" "$base.onnx.json"
 
@@ -78,7 +80,7 @@ jobs:
           Expand-Archive piper.zip -DestinationPath . ; Remove-Item piper.zip
           $voiceDir = "piper-voices/$env:PIPER_VOICE"
           New-Item -ItemType Directory -Force $voiceDir | Out-Null
-          $base = "https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium/$env:PIPER_VOICE"
+          $base = "https://huggingface.co/rhasspy/piper-voices/resolve/$env:PIPER_VOICES_REVISION/fr/fr_FR/siwis/medium/$env:PIPER_VOICE"
           Invoke-WebRequest "$base.onnx" -OutFile "$voiceDir/$env:PIPER_VOICE.onnx"
           Invoke-WebRequest "$base.onnx.json" -OutFile "$voiceDir/$env:PIPER_VOICE.onnx.json"
 
