@@ -95,6 +95,16 @@ jobs:
       - name: Build and run every test suite
         run: dotnet run --project tools/Auren.AcceptanceRunner
 
+      # The runner only records PASS/FAIL counts; when a suite dies before
+      # printing anything, rerun one directly so the crash output is visible.
+      - name: Show crash details (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          dotnet tests/Auren.Secrets.Tests/bin/Debug/net8.0/Auren.Secrets.Tests.dll 2>&1 | Select-Object -First 60
+          Get-ChildItem -Path C:\ -Filter sqlite3.dll -Recurse -ErrorAction SilentlyContinue -Depth 4 | Select-Object -First 10 FullName
+          exit 0
+
       - name: Upload acceptance report
         if: always()
         uses: actions/upload-artifact@v4
