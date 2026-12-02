@@ -32,6 +32,10 @@ try
         results.Add(("static files: GET / actually serves the real index.html with a 200, not a 404", passed, detail));
     }
     {
+        var (passed, detail) = await TestTokensCssIsServedAndReferencedBeforeStyleCss(http);
+        results.Add(("design tokens: GET /tokens.css actually serves real token definitions, and GET / references it before style.css", passed, detail));
+    }
+    {
         var (passed, detail) = await TestAdaptiveHomeDetectsFreshState(http);
         results.Add(("adaptive home (133): a brand-new onboarding genuinely reports exists=false, not a guessed/cached value", passed, detail));
     }
@@ -149,6 +153,31 @@ async Task<(bool, string)> TestIndexPageIsActuallyServed(HttpClient http)
 
     var ok = response.IsSuccessStatusCode && body.Contains("<html") && body.Contains("AUREN");
     return (ok, ok ? "" : $"statusCode={(int)response.StatusCode} bodyStartsWith={body[..Math.Min(80, body.Length)]}");
+}
+
+/// <summary>
+/// This test exists because a past bug (wwwroot not served at all — see
+/// TestIndexPageIsActuallyServed's own doc comment above) already cost
+/// real time once; a new static file silently 404ing, or the page
+/// linking it in the wrong order relative to style.css, is exactly the
+/// same class of regression. Never delete this test when touching the
+/// UI.
+/// </summary>
+async Task<(bool, string)> TestTokensCssIsServedAndReferencedBeforeStyleCss(HttpClient http)
+{
+    var tokensResponse = await http.GetAsync("/tokens.css");
+    var tokensBody = await tokensResponse.Content.ReadAsStringAsync();
+
+    var indexBody = await (await http.GetAsync("/")).Content.ReadAsStringAsync();
+    var tokensRefIndex = indexBody.IndexOf("tokens.css", StringComparison.Ordinal);
+    var styleRefIndex = indexBody.IndexOf("style.css", StringComparison.Ordinal);
+
+    var ok = tokensResponse.IsSuccessStatusCode
+        && tokensBody.Contains("--accent:") && tokensBody.Contains("prefers-color-scheme: dark")
+        && tokensRefIndex >= 0 && styleRefIndex >= 0 && tokensRefIndex < styleRefIndex;
+
+    return (ok, ok ? "" :
+        $"tokensStatusCode={(int)tokensResponse.StatusCode} tokensRefIndex={tokensRefIndex} styleRefIndex={styleRefIndex}");
 }
 
 async Task<(bool, string)> TestAdaptiveHomeDetectsFreshState(HttpClient http)
