@@ -16,10 +16,11 @@ across sessions, manages your files, email and calendar, and controls
 Windows natively, all without a single NuGet dependency.
 
 AUREN is built capability by capability from a 326-item design manual
-(not included here). Roughly 30 % of those capabilities are implemented,
-wired together and covered by tests. See [`STATUS.md`](STATUS.md) for the
-current state and [`docs/JOURNAL.md`](docs/JOURNAL.md) for the detailed,
-per-capability development journal (in French).
+(not included here). About a third of them (112 of 326) are implemented,
+wired together and covered by tests. See [`ROADMAP.md`](ROADMAP.md) for
+the full list of capabilities and their status, [`STATUS.md`](STATUS.md)
+for the current state and [`docs/JOURNAL.md`](docs/JOURNAL.md) for the
+detailed, per-capability development journal (in French).
 
 > **Status:** personal project, work in progress. Not production software.
 
@@ -117,6 +118,12 @@ the repository:
 A local [Ollama](https://ollama.com) instance is used for the local model
 tier when one is running. See [`docs/setup-manual.md`](docs/setup-manual.md)
 (in French) for creating the OAuth apps and installing whisper.cpp and Piper.
+
+## Contributing
+
+Contributions are welcome. Start with [`CONTRIBUTING.md`](CONTRIBUTING.md),
+then pick a capability from the [roadmap](ROADMAP.md) or an issue labelled
+`good first issue`.
 
 ## License
 
