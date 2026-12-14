@@ -169,10 +169,9 @@ appelant réel ne les invoque — câbler le premier exigerait un contrat
 mémoire non spécifié, le second suppose une boucle multi-tours qui
 n'existe pas encore.
 
-**Bug pré-existant, hors périmètre, non corrigé** : `OllamaProvider`
-plante sur un cas de cancellation réseau propre à l'environnement de développement
-(connexion à un port fermé qui expire au lieu d'être refusée) —
-confirmé pré-existant via `git stash`.
+**Annulation Ollama** : `OllamaProvider` renvoie un échec `ollama_cancelled`
+si son appelant annule la requête. Le délai propre au client HTTP renvoie `timeout`
+et un refus de connexion renvoie `ollama_unreachable`.
 
 ## Windows natif — 086-096 (2026-10-16, nouveau projet `Auren.Windows`)
 
