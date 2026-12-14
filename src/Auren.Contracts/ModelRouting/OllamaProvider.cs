@@ -29,6 +29,8 @@ public sealed class OllamaProvider : IModelProvider
         _baseUrl = baseUrl.TrimEnd('/');
     }
 
+    /// <summary>Returns an unsuccessful response with ollama_cancelled when the caller cancels,
+    /// timeout when the HTTP client times out, or ollama_unreachable on connection failure.</summary>
     public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken ct)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -64,9 +66,10 @@ public sealed class OllamaProvider : IModelProvider
 
             return new ModelResponse { Success = true, Output = parsed.Response, ProviderUsed = _modelName, Duration = sw.Elapsed };
         }
-        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
-            return new ModelResponse { Success = false, Error = "timeout", ProviderUsed = _modelName, Duration = sw.Elapsed };
+            var error = ct.IsCancellationRequested ? "ollama_cancelled" : "timeout";
+            return new ModelResponse { Success = false, Error = error, ProviderUsed = _modelName, Duration = sw.Elapsed };
         }
         catch (HttpRequestException ex)
         {

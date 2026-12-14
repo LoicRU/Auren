@@ -394,8 +394,20 @@ var results = new List<(string Name, bool Passed, string Detail)>();
     results.Add(("ollama provider nominal: a genuine Ollama-shaped response is parsed correctly", passed, detail));
 }
 {
-    var (passed, detail) = await TestOllamaProviderReportsUnreachableClearly();
-    results.Add(("ollama provider crash-safety: a real connection failure (nothing listening) is reported clearly, not thrown", passed, detail));
+    var (passed, detail) = await OllamaFailureChecks.UnreachableAsync();
+    results.Add(("ollama provider crash-safety: a connection failure is reported clearly", passed, detail));
+}
+{
+    var (passed, detail) = await OllamaFailureChecks.CallerCancellationAsync();
+    results.Add(("ollama provider crash-safety: caller cancellation returns a failure response", passed, detail));
+}
+{
+    var (passed, detail) = await OllamaFailureChecks.HttpTimeoutAsync();
+    results.Add(("ollama provider crash-safety: an HTTP client timeout still reports timeout", passed, detail));
+}
+{
+    var (passed, detail) = await OllamaFailureChecks.RouterTimeoutAsync();
+    results.Add(("ollama provider routing: the router still classifies its own attempt deadline as a timeout", passed, detail));
 }
 {
     var (passed, detail) = TestTokenAnalyticsNominalAggregation();
@@ -3296,22 +3308,6 @@ async Task<(bool, string)> TestOllamaProviderParsesRealResponseShape()
     var ok = result.Success && result.Output == "Hello from a local model.";
     return (ok, ok ? "" : $"result.Success={result.Success} result.Output={result.Output}");
 }
-
-async Task<(bool, string)> TestOllamaProviderReportsUnreachableClearly()
-{
-    // A genuinely real connection failure — nothing is listening on this
-    // port in this Linux dev environment (Ollama isn't installed here), so this
-    // exercises the actual HttpRequestException path, not a simulation.
-    using var httpClient = new HttpClient();
-    var provider = new OllamaProvider(httpClient, "llama3", baseUrl: "http://localhost:19999");
-
-    using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-    var result = await provider.CompleteAsync(new ModelRequest { Prompt = "hi" }, cts.Token);
-
-    var ok = !result.Success && (result.Error?.StartsWith("ollama_unreachable") ?? false);
-    return (ok, ok ? "" : $"result.Success={result.Success} result.Error={result.Error}");
-}
-
 
 // ---- TokenAnalyticsCollector tests (capability 062) ----
 
