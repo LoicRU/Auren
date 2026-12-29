@@ -61,16 +61,20 @@ internal static class NativeSqlite
             // 1809) — the fallback that actually exists on a developer's
             // machine with nothing special installed.
             //
-            // Both lookups are pinned to one directory on purpose. With the
-            // default search order, "sqlite3.dll" also matches any copy on
-            // PATH: GitHub's Windows runners ship tools that put their own,
-            // incompatible sqlite3.dll there, and every SQLite-backed test
-            // suite crashed with an access violation on first use. Loading
-            // an arbitrary DLL found on PATH is also a hijacking risk.
-            if (NativeLibrary.TryLoad("sqlite3.dll", assembly, DllImportSearchPath.AssemblyDirectory, out var bundled))
+            // Both are loaded by full path. DllImportSearchPath.AssemblyDirectory
+            // does not restrict a bare name: when the file is missing there,
+            // .NET searches again in the default order, PATH included. GitHub's
+            // Windows runners have their own sqlite3.dll on PATH, and every
+            // SQLite-backed suite crashed with an access violation. Loading
+            // whatever DLL is on PATH is also a hijacking risk.
+            if (NativeLibrary.TryLoad(Path.Combine(AppContext.BaseDirectory, "sqlite3.dll"), out var bundled))
                 return bundled;
-            if (NativeLibrary.TryLoad("winsqlite3.dll", assembly, DllImportSearchPath.System32, out var system))
+            if (NativeLibrary.TryLoad(Path.Combine(Environment.SystemDirectory, "winsqlite3.dll"), out var system))
                 return system;
+
+            // Returning IntPtr.Zero would hand the name back to the default
+            // search, and so to PATH again.
+            throw new DllNotFoundException("No sqlite3.dll next to the application and no winsqlite3.dll in System32.");
         }
         else
         {
