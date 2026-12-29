@@ -23,16 +23,27 @@ public sealed class SqliteDatabase : IDisposable
         Path = path;
 
         var rc = NativeSqlite.sqlite3_open_v2(Nt(path), out _db, NativeSqlite.SQLITE_OPEN_READWRITE | NativeSqlite.SQLITE_OPEN_CREATE, IntPtr.Zero);
-        if (rc != NativeSqlite.SQLITE_OK)
-            throw new SqliteException($"Failed to open database at '{path}': rc={rc}");
+        // A constructor that throws leaves the caller nothing to Dispose, so the
+        // handle has to be closed here. Left open, it locks the file on Windows
+        // and a corrupt database cannot be renamed into quarantine.
+        try
+        {
+            if (rc != NativeSqlite.SQLITE_OK)
+                throw new SqliteException($"Failed to open database at '{path}': rc={rc}");
 
-        // Wait up to 5s for a lock instead of failing immediately with
-        // SQLITE_BUSY — this is what makes concurrent writers from
-        // multiple processes/threads serialize safely instead of racing.
-        NativeSqlite.sqlite3_busy_timeout(_db, 5000);
+            // Wait up to 5s for a lock instead of failing immediately with
+            // SQLITE_BUSY — this is what makes concurrent writers from
+            // multiple processes/threads serialize safely instead of racing.
+            NativeSqlite.sqlite3_busy_timeout(_db, 5000);
 
-        ExecuteNonQuery("PRAGMA journal_mode=WAL;");
-        ExecuteNonQuery("PRAGMA foreign_keys=ON;");
+            ExecuteNonQuery("PRAGMA journal_mode=WAL;");
+            ExecuteNonQuery("PRAGMA foreign_keys=ON;");
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     public long UserVersion
