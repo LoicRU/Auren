@@ -137,6 +137,8 @@ public sealed class ModelRouter
                 async innerCt =>
                 {
                     var response = await provider.CompleteAsync(request, innerCt);
+                    // Let the executor classify a cancelled attempt even if the provider returned a failure response.
+                    if (!response.Success) innerCt.ThrowIfCancellationRequested();
                     lastProviderResponse = response;
                     return new CommandResultPayload { Success = response.Success, Error = response.Error, ResultJson = response.Output };
                 },
