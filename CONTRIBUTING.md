@@ -8,6 +8,9 @@ are welcome: bug reports, fixes, tests, documentation and new capabilities.
 - **[ROADMAP.md](ROADMAP.md)** lists all 326 planned capabilities with
   their priority and status. Anything marked ⬜ Planned or 🟡 Partial is
   open.
+- **[docs/DESIGN_MANUAL.md](docs/DESIGN_MANUAL.md)** is the design manual
+  in English: what each capability is expected to do, with its security,
+  test and "done" requirements. Read the relevant entry before writing code.
 - **Issues labelled [`good first issue`](https://github.com/LoicRU/Auren/labels/good%20first%20issue)
   or [`help wanted`](https://github.com/LoicRU/Auren/labels/help%20wanted)**
   are scoped and ready to pick up.
