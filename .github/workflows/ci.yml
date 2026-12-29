@@ -45,8 +45,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vendor
-          key: vendor-${{ runner.os }}-whisper-${{ env.WHISPER_VERSION }}-piper-${{ env.PIPER_VERSION }}-${{ env.PIPER_VOICE }}-${{ env.PIPER_VOICES_REVISION }}
+          key: vendor-${{ runner.os }}-whisper-${{ env.WHISPER_VERSION }}-piper-${{ env.PIPER_VERSION }}-${{ env.PIPER_VOICE }}-${{ env.PIPER_VOICES_REVISION }}-portable
 
+      # GGML_NATIVE=OFF below: the cached whisper-cli may run on a runner with an
+      # older CPU than the one that built it, and would die on an illegal instruction.
       - name: Install voice engines (Linux)
         if: runner.os == 'Linux' && steps.vendor-cache.outputs.cache-hit != 'true'
         shell: bash
@@ -54,7 +56,7 @@ jobs:
           set -euo pipefail
           mkdir -p vendor && cd vendor
           git clone --depth 1 --branch "$WHISPER_VERSION" https://github.com/ggml-org/whisper.cpp.git
-          cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF
+          cmake -S whisper.cpp -B whisper.cpp/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
           cmake --build whisper.cpp/build --config Release -j 4 --target whisper-cli
           mkdir -p whisper.cpp/models
           curl -fsSL -o whisper.cpp/models/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
@@ -72,7 +74,7 @@ jobs:
           New-Item -ItemType Directory -Force vendor | Out-Null
           Set-Location vendor
           git clone --depth 1 --branch $env:WHISPER_VERSION https://github.com/ggml-org/whisper.cpp.git
-          cmake -S whisper.cpp -B whisper.cpp/build -DBUILD_SHARED_LIBS=OFF
+          cmake -S whisper.cpp -B whisper.cpp/build -DBUILD_SHARED_LIBS=OFF -DGGML_NATIVE=OFF
           cmake --build whisper.cpp/build --config Release -j 4 --target whisper-cli
           New-Item -ItemType Directory -Force whisper.cpp/models | Out-Null
           Invoke-WebRequest https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin -OutFile whisper.cpp/models/ggml-base.bin
