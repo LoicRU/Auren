@@ -61,6 +61,16 @@ if (buildResult.ExitCode == 0)
         Console.WriteLine(
             $"  [{(suiteResult.Passed ? "PASS" : "FAIL")}] {name}: {suiteResult.TestsPassed}/{suiteResult.TestsTotal} tests, " +
             $"exit={suiteResult.ExitCode}, timedOut={suiteResult.TimedOut}, duration={suiteResult.Duration.TotalSeconds:F1}s");
+
+        // A count alone does not say which test failed. Echo the failing
+        // lines, or the end of the output when the suite died before its summary.
+        if (!suiteResult.Passed)
+        {
+            var lines = result.Stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var failed = lines.Where(l => l.StartsWith("[FAIL]", StringComparison.Ordinal)).ToArray();
+            foreach (var line in failed.Length > 0 ? failed : lines.TakeLast(20).ToArray())
+                Console.WriteLine($"      {line.TrimEnd()}");
+        }
     }
 }
 else
